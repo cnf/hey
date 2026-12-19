@@ -10,6 +10,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -41,6 +42,9 @@ func main() {
 }
 
 func run() error {
+	window := flag.String("window", "", "kitty window id the session belongs to (use @active-kitty-window-id in the launch mapping)")
+	flag.Parse()
+
 	captured, err := readContext(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("reading stdin: %w", err)
@@ -56,9 +60,9 @@ func run() error {
 	client := &chat.Client{
 		URL:       envOr("HEY_URL", defaultURL),
 		Model:     envOr("HEY_MODEL", defaultModel),
-		SessionID: newSessionID(),
+		SessionID: sessionID(*window, os.Getenv),
 	}
-	question := strings.TrimSpace(strings.Join(os.Args[1:], " "))
+	question := strings.TrimSpace(strings.Join(flag.Args(), " "))
 	return converse(client, captured, question, tty, os.Stdout, os.Stderr)
 }
 
@@ -156,8 +160,32 @@ func envOr(key, def string) string {
 	return def
 }
 
-func newSessionID() string {
+// sessionID is stable per kitty window: "hey-<kitty pid>-<window id>". The
+// kitty pid keeps IDs from colliding across kitty restarts (window ids restart
+// at 1). window is the --window flag (the source window, passed by the overlay
+// mapping); without it, KITTY_WINDOW_ID is used, which is the right window when
+// hey runs directly in a shell. Outside kitty, the ID is random per run.
+func sessionID(window string, getenv func(string) string) string {
+	pid := getenv("KITTY_PID")
+	if window == "" {
+		window = getenv("KITTY_WINDOW_ID")
+	}
+	if isDigits(pid) && isDigits(window) {
+		return "hey-" + pid + "-" + window
+	}
 	b := make([]byte, 8)
 	_, _ = rand.Read(b)
 	return "hey-" + hex.EncodeToString(b)
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
