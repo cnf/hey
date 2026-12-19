@@ -28,6 +28,19 @@ current answer.
 
 You can also pipe anything in yourself: `make 2>&1 | hey why did this fail`.
 
+## zsh setup (optional, recommended)
+
+```sh
+# ~/.zshrc
+source /path/to/hey/shell/hey.zsh
+```
+
+With the hook, `hey` also knows the last command line, its exit status and the
+directory it ran in, so "explain that error" gets the command that produced it.
+The hook only does anything inside kitty. On every command it writes one small
+file, `$XDG_RUNTIME_DIR/hey/<kitty pid>-<window id>`, which `hey` reads; it
+runs nothing else. Without the hook, `hey` works as before with output only.
+
 ## Configuration
 
 | Variable    | Default                                        |

@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"hey/internal/shellstate"
 )
 
 func TestTrimContextStripsANSI(t *testing.T) {
@@ -30,11 +32,35 @@ func TestTrimContextKeepsTailOnLineBoundary(t *testing.T) {
 }
 
 func TestFirstMessage(t *testing.T) {
-	if got := firstMessage("", "why?"); !strings.Contains(got, "No terminal output") {
+	if got := firstMessage("", "why?"); !strings.Contains(got, "No terminal context") {
 		t.Fatalf("got %q", got)
 	}
-	got := firstMessage("boom", "why?")
-	if !strings.Contains(got, "<terminal-output>\nboom\n</terminal-output>") || !strings.HasSuffix(got, "why?") {
+	if got := firstMessage("ctx", "why?"); got != "ctx\n\nwhy?" {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestPreamble(t *testing.T) {
+	failed := &shellstate.State{Command: "make all", Status: "2", Cwd: "/src"}
+	cases := []struct {
+		name     string
+		last     *shellstate.State
+		captured string
+		want     string
+	}{
+		{"nothing", nil, "", ""},
+		{"output only", nil, "boom", "Output of the last command:\n<terminal-output>\nboom\n</terminal-output>"},
+		{"command only", failed, "",
+			"Last command (failed, exit status 2), run in /src:\n<command>\nmake all\n</command>"},
+		{"both", &shellstate.State{Command: "ls", Status: "0", Cwd: "/"}, "a b",
+			"Last command (succeeded, exit status 0), run in /:\n<command>\nls\n</command>\n\n" +
+				"Output of the last command:\n<terminal-output>\na b\n</terminal-output>"},
+		{"running", &shellstate.State{Command: "sleep 9"}, "",
+			"Last command (still running):\n<command>\nsleep 9\n</command>"},
+	}
+	for _, c := range cases {
+		if got := preamble(c.last, c.captured); got != c.want {
+			t.Errorf("%s:\n got %q\nwant %q", c.name, got, c.want)
+		}
 	}
 }
