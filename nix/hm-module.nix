@@ -1,0 +1,96 @@
+self:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  cfg = config.programs.hey;
+
+  # Values land unquoted in a kitty.conf launch line, so no whitespace.
+  word = lib.types.nullOr (lib.types.strMatching "[^[:space:]]+");
+
+  env = lib.filterAttrs (_: v: v != null) {
+    HEY_URL = cfg.url;
+    HEY_MODEL = cfg.model;
+  };
+
+  launch = lib.concatStringsSep " " (
+    [
+      "launch"
+      "--type=overlay"
+      "--stdin-source=@last_cmd_output"
+    ]
+    ++ lib.mapAttrsToList (k: v: "--env=${k}=${v}") env
+    ++ [
+      (lib.getExe cfg.package)
+      "--window=@active-kitty-window-id"
+    ]
+  );
+in
+{
+  options.programs.hey = {
+    enable = lib.mkEnableOption "hey, a read-only terminal LLM assistant";
+
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.default;
+      defaultText = lib.literalExpression "hey.packages.\${system}.default";
+      description = "The hey package to use.";
+    };
+
+    url = lib.mkOption {
+      type = word;
+      default = null;
+      example = "http://127.0.0.1:8888/v1/chat/completions";
+      description = "chat/completions endpoint (HEY_URL). null uses hey's built-in default.";
+    };
+
+    model = lib.mkOption {
+      type = word;
+      default = null;
+      example = "auto";
+      description = "Model or alias to request (HEY_MODEL). null uses hey's default, \"auto\".";
+    };
+
+    enableZshIntegration = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Source the zsh hook that records the last command, its exit status and cwd.";
+    };
+
+    kitty = {
+      enable = lib.mkOption {
+        type = lib.types.bool;
+        default = true;
+        description = ''
+          Add the overlay key binding to kitty. Takes effect only when kitty is
+          managed by home-manager (programs.kitty.enable).
+        '';
+      };
+
+      key = lib.mkOption {
+        type = lib.types.str;
+        default = "ctrl+shift+a";
+        description = "kitty key that opens hey on the last command's output.";
+      };
+    };
+  };
+
+  config = lib.mkIf cfg.enable {
+    home.packages = [ cfg.package ];
+
+    # Also for direct use (`make 2>&1 | hey why`), outside the kitty binding.
+    home.sessionVariables = env;
+
+    programs.zsh.initContent = lib.mkIf cfg.enableZshIntegration ''
+      source ${cfg.package}/share/hey/hey.zsh
+    '';
+
+    programs.kitty.keybindings = lib.mkIf cfg.kitty.enable {
+      ${cfg.kitty.key} = launch;
+    };
+  };
+}

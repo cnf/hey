@@ -4,7 +4,32 @@ A read-only terminal assistant for kitty + zsh. Ask about your last command's
 output; get explanations back as text. `hey` never runs commands, sends no tools
 to the model, and never writes to your shell.
 
-## Build
+## Install with Nix (home-manager)
+
+```nix
+# flake inputs
+hey.url = "git+file:///home/you/Documents/Projects/kittllm"; # or wherever it lives
+hey.inputs.nixpkgs.follows = "nixpkgs";
+
+# home-manager config
+imports = [ inputs.hey.homeManagerModules.default ];
+programs.hey = {
+  enable = true;
+  # model = "auto";                                       # HEY_MODEL
+  # url = "http://127.0.0.1:8888/v1/chat/completions";    # HEY_URL
+  # kitty.key = "ctrl+shift+a";
+};
+```
+
+This installs `hey`, sources the zsh hook (`programs.zsh`) and adds the kitty
+key binding (`programs.kitty`). The zsh and kitty parts only take effect if
+home-manager manages zsh and kitty; otherwise use the manual steps below with
+the paths from `nix build`: `result/bin/hey` and `result/share/hey/hey.zsh`.
+
+Without home-manager: `nix profile install .#hey`, or add
+`overlays.default` and use `pkgs.hey`.
+
+## Build (development)
 
 ```sh
 devenv shell --no-tui -- bash -c 'go build -o hey .'
