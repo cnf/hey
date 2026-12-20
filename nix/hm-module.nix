@@ -20,6 +20,7 @@ let
     HEY_NOTES_SECTION = if cfg.notes.dir == null then null else cfg.notes.section;
     HEY_SHOW_MODEL = if cfg.showModel then "1" else null;
     HEY_REDACT = if cfg.redact then "1" else "0";
+    HEY_ONESHOT = if cfg.oneshot then "1" else null;
   };
 
   launch = lib.concatStringsSep " " (
@@ -124,6 +125,17 @@ in
         keys, credentials in URLs) in what is sent to the endpoint
         (HEY_REDACT). Pattern-based, so not a guarantee; turn off only if it
         hides something you need the model to see.
+      '';
+    };
+
+    oneshot = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        Answer one question and exit, instead of staying at the `hey>` prompt
+        for follow-ups (HEY_ONESHOT). The question comes from the command line
+        or, when none is given, one line from the terminal. Useful as a plain
+        one-shot command in scripts or a key binding.
       '';
     };
 

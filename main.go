@@ -61,6 +61,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	oneShot, err := boolEnv(os.Getenv, "HEY_ONESHOT")
+	if err != nil {
+		return err
+	}
 	// Redaction of secrets before anything is sent is on by default.
 	redactSecrets, err := boolEnvDefault(os.Getenv, "HEY_REDACT", true)
 	if err != nil {
@@ -132,16 +136,17 @@ func run() error {
 	if redactSecrets {
 		redactQ = redact
 	}
-	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel, redactQ)
+	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel, redactQ, oneShot)
 }
 
 // converse runs the question/answer loop: question is the optional first
 // question (from argv), further questions are read line by line from questions.
-// preamble (the terminal context, already redacted) is sent once, with the
-// first question. tb runs the model's tool calls; nil means the model gets no
-// tools. redactQ masks secrets in each question before it is sent; nil leaves
-// questions as typed.
-func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool, redactQ func(string) (string, int)) error {
+// preamble (the terminal context) is sent once, with the first question. tb
+// runs the model's tool calls; nil means the model gets no tools. redactQ masks
+// secrets in each question before it is sent; nil leaves questions as typed.
+// With oneShot, hey answers one question and returns instead of staying at the
+// hey> prompt (the question is still read from questions when not in argv).
+func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool, redactQ func(string) (string, int), oneShot bool) error {
 	in := bufio.NewScanner(questions)
 	msgs := []chat.Message{{Role: "system", Content: systemPrompt}}
 	first := true
@@ -176,6 +181,11 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 		}
 		// Otherwise nothing came back: drop the question so the user can
 		// retry, with the terminal context still pending if it was the first.
+		if oneShot {
+			// One question, one answer, then exit. The error goes back to the
+			// caller (main prints it), not to errOut here as well.
+			return err
+		}
 		if err != nil {
 			_, _ = fmt.Fprintln(errOut, "\nhey:", err)
 		}

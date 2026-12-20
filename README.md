@@ -164,6 +164,7 @@ reaching the kitty overlay.
 | `HEY_NOTES_SECTION` | `um`                                           |
 | `HEY_SHOW_MODEL`    | unset (off): `1`/`true`/`yes`/`on` shows it    |
 | `HEY_REDACT`        | on; `0` turns secret redaction off             |
+| `HEY_ONESHOT`       | unset (off): `1` answers one question and exits|
 
 With `HEY_SHOW_MODEL=1` (or `programs.hey.showModel = true;`), each answer is
 followed by a dim line with the model that actually replied, as the server
@@ -176,6 +177,12 @@ asked for:
 
 If the server doesn't say, the line reads `(model: not reported by the
 server)`. With tool calls, the line appears once, after the final answer.
+
+With `HEY_ONESHOT=1` (or `programs.hey.oneshot = true;`), `hey` answers one
+question and exits instead of staying at the `hey>` prompt. The question comes
+from the command line (`hey why did it fail`) or, when none is given, one line
+from the terminal (`make 2>&1 | hey`). Handy for scripts or a key binding that
+should print an answer and go.
 
 `HEY_URL` is the chat/completions endpoint itself, with scheme and path, e.g.
 `http://127.0.0.1:8080/v1/chat/completions`. `hey` stops with a message saying
