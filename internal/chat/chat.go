@@ -55,6 +55,7 @@ type Function struct {
 type Reply struct {
 	Content   string
 	ToolCalls []ToolCall
+	Model     string // the model that actually answered, as the server reports it
 }
 
 // Client talks to one chat/completions endpoint.
@@ -85,6 +86,7 @@ type toolCallDelta struct {
 }
 
 type chunk struct {
+	Model   string `json:"model"` // the model serving the request, e.g. after a router picked one
 	Choices []struct {
 		Delta struct {
 			Content   string          `json:"content"`
@@ -135,8 +137,9 @@ func (c *Client) Stream(ctx context.Context, msgs []Message, w io.Writer) (Reply
 	var (
 		text  strings.Builder
 		calls = map[int]*ToolCall{}
+		model string
 	)
-	reply := func() Reply { return Reply{Content: text.String(), ToolCalls: collect(calls)} }
+	reply := func() Reply { return Reply{Content: text.String(), ToolCalls: collect(calls), Model: model} }
 
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
@@ -155,6 +158,9 @@ func (c *Client) Stream(ctx context.Context, msgs []Message, w io.Writer) (Reply
 		}
 		if ch.Error != nil {
 			return reply(), errors.New(ch.Error.Message)
+		}
+		if model == "" && ch.Model != "" {
+			model = ch.Model // routers may only report it on the first chunk
 		}
 		for _, choice := range ch.Choices {
 			for _, d := range choice.Delta.ToolCalls {

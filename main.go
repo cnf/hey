@@ -57,6 +57,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	showModel, err := boolEnv(os.Getenv, "HEY_SHOW_MODEL")
+	if err != nil {
+		return err
+	}
 
 	captured, piped, err := readContext(os.Stdin)
 	if err != nil {
@@ -109,14 +113,14 @@ func run() error {
 	tb := newToolbox(manpage.ExecMan, notes, os.Stdout)
 	client.Tools = tb.tools()
 	question := strings.TrimSpace(strings.Join(flag.Args(), " "))
-	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr)
+	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel)
 }
 
 // converse runs the question/answer loop: question is the optional first
 // question (from argv), further questions are read line by line from questions.
 // preamble (the terminal context) is sent once, with the first question. tb
 // runs the model's tool calls; nil means the model gets no tools.
-func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer) error {
+func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool) error {
 	in := bufio.NewScanner(questions)
 	msgs := []chat.Message{{Role: "system", Content: systemPrompt}}
 	first := true
@@ -137,7 +141,7 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 		if first {
 			content = firstMessage(preamble, question)
 		}
-		turn, err := answer(client, tb, append(msgs, chat.Message{Role: "user", Content: content}), out)
+		turn, err := answer(client, tb, append(msgs, chat.Message{Role: "user", Content: content}), out, showModel)
 		if turn != nil {
 			// Keep the question, any tool exchange and the answer.
 			msgs = turn
@@ -156,8 +160,9 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 // calls in between. It returns msgs extended with the tool exchange and the
 // answer, or nil when no answer text came back (the caller drops the question
 // so it can be retried; page lookups are cached). Ctrl-C aborts the answer,
-// not the session.
-func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer) ([]chat.Message, error) {
+// not the session. With showModel, a dim line after the answer names the model
+// the server reported, which a router may have picked itself.
+func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, showModel bool) ([]chat.Message, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	for round := 0; ; round++ {
@@ -179,6 +184,13 @@ func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer) ([]
 		if err != nil || len(calls) == 0 {
 			if reply.Content == "" {
 				return nil, err
+			}
+			if showModel {
+				model := reply.Model
+				if model == "" {
+					model = "not reported by the server"
+				}
+				dimLine(out, "model: "+oneLine(model, 80))
 			}
 			return append(msgs, chat.Message{Role: "assistant", Content: reply.Content}), err
 		}
@@ -225,6 +237,19 @@ func firstMessage(preamble, question string) string {
 		return "(No terminal context was captured.)\n\n" + question
 	}
 	return preamble + "\n\n" + question
+}
+
+// boolEnv reads a yes/no setting: unset or empty is false; 1/true/yes/on and
+// 0/false/no/off are accepted; anything else is an error.
+func boolEnv(getenv func(string) string, key string) (bool, error) {
+	switch v := strings.ToLower(strings.TrimSpace(getenv(key))); v {
+	case "", "0", "false", "no", "off":
+		return false, nil
+	case "1", "true", "yes", "on":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s=%q is not a yes/no setting; use 1/true/yes/on or 0/false/no/off", key, v)
+	}
 }
 
 func envOr(key, def string) string {

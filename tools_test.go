@@ -70,6 +70,16 @@ func text(s string) string {
 	return string(b)
 }
 
+// servedBy returns text(s) with the chunk's "model" field set, the way a
+// router's reply reports the model it actually used.
+func servedBy(model, s string) string {
+	b, _ := json.Marshal(map[string]any{
+		"model":   model,
+		"choices": []any{map[string]any{"delta": map[string]any{"content": s}}},
+	})
+	return string(b)
+}
+
 func toolCall(index int, id, args string) string {
 	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
 		"tool_calls": []any{map[string]any{"index": index, "id": id, "type": "function",
@@ -80,19 +90,77 @@ func toolCall(index int, id, args string) string {
 
 func runConverse(t *testing.T, script [][]string, questions string, man *fakeMan) (*scriptedModel, string, string) {
 	t.Helper()
+	model, out, status, _ := runConverseOpts(t, script, questions, man, false)
+	return model, out, status
+}
+
+func runConverseOpts(t *testing.T, script [][]string, questions string, man *fakeMan, showModel bool) (*scriptedModel, string, string, string) {
+	t.Helper()
 	model := &scriptedModel{t: t, script: script}
 	srv := httptest.NewServer(model)
 	t.Cleanup(srv.Close)
 	var out, status, errOut strings.Builder
 	tb := newToolbox(man.run, nil, &status)
 	client := &chat.Client{URL: srv.URL, Tools: tb.tools()}
-	if err := converse(client, tb, "ctx", "", strings.NewReader(questions), &out, &errOut); err != nil {
+	if err := converse(client, tb, "ctx", "", strings.NewReader(questions), &out, &errOut, showModel); err != nil {
 		t.Fatal(err)
 	}
 	if errOut.Len() != 0 {
 		t.Fatalf("stderr: %s", errOut.String())
 	}
-	return model, out.String(), status.String()
+	return model, out.String(), status.String(), errOut.String()
+}
+
+// TestShowModel checks the model line: off by default, on with the flag, the
+// model the server reported (not the one requested), one line per answer
+// even across tool rounds, and a placeholder when the server doesn't say.
+func TestShowModel(t *testing.T) {
+	man := &fakeMan{pages: map[string]string{"git-rebase": gitPage}}
+	script := [][]string{
+		{servedBy("gpt-small", "first answer")},
+		{text("second answer")}, // never says which model
+	}
+
+	_, out, _, _ := runConverseOpts(t, script, "q1\nq2\nexit\n", man, false)
+	if strings.Contains(out, "model:") {
+		t.Fatalf("model line shown with the toggle off:\n%s", out)
+	}
+
+	model, out, _, _ := runConverseOpts(t, script, "q1\nq2\nexit\n", man, true)
+	if !strings.Contains(out, "(model: gpt-small)") || !strings.Contains(out, "(model: not reported by the server)") {
+		t.Fatalf("model lines missing:\n%s", out)
+	}
+	if strings.Count(out, "model:") != 2 {
+		t.Fatalf("want one model line per answer:\n%s", out)
+	}
+	if !strings.Contains(string(model.requests[0].Messages[1].Content), "ctx") {
+		t.Fatal("sanity: requests reached the server")
+	}
+
+	// Tool rounds: the model line comes once, after the final answer.
+	toolScript := [][]string{
+		{toolCall(0, "c1", `{"name":"git-rebase","section":"OPTIONS"}`)},
+		{servedBy("final-model", "done")},
+	}
+	_, out, _, _ = runConverseOpts(t, toolScript, "q\nexit\n", man, true)
+	if strings.Count(out, "model:") != 1 || !strings.Contains(out, "(model: final-model)") {
+		t.Fatalf("tool round model lines:\n%s", out)
+	}
+	if strings.Index(out, "(model:") < strings.Index(out, "done") {
+		t.Fatalf("model line should follow the answer:\n%s", out)
+	}
+}
+
+func TestBoolEnv(t *testing.T) {
+	for v, want := range map[string]bool{"": false, "0": false, "no": false, " FALSE ": false, "off": false, "1": true, "true": true, "Yes": true, "on": true} {
+		got, err := boolEnv(func(string) string { return v }, "HEY_SHOW_MODEL")
+		if err != nil || got != want {
+			t.Errorf("%q: got %v, %v; want %v", v, got, err, want)
+		}
+	}
+	if _, err := boolEnv(func(string) string { return "maybe" }, "HEY_SHOW_MODEL"); err == nil || !strings.Contains(err.Error(), "not a yes/no setting") {
+		t.Fatalf("bad value: %v", err)
+	}
 }
 
 func TestToolLoopReadsSection(t *testing.T) {

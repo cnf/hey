@@ -162,6 +162,19 @@ reaching the kitty overlay.
 | `HEY_API_KEY`       | unset: no token sent                           |
 | `HEY_NOTES_DIR`     | unset: no notes pages                          |
 | `HEY_NOTES_SECTION` | `um`                                           |
+| `HEY_SHOW_MODEL`    | unset (off): `1`/`true`/`yes`/`on` shows it    |
+
+With `HEY_SHOW_MODEL=1` (or `programs.hey.showModel = true;`), each answer is
+followed by a dim line with the model that actually replied, as the server
+reported it — useful behind a router that may pick a different model than you
+asked for:
+
+```
+(model: groq/llama-3.1-8b-instant)
+```
+
+If the server doesn't say, the line reads `(model: not reported by the
+server)`. With tool calls, the line appears once, after the final answer.
 
 `HEY_URL` is the chat/completions endpoint itself, with scheme and path, e.g.
 `http://127.0.0.1:8080/v1/chat/completions`. `hey` stops with a message saying

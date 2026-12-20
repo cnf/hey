@@ -18,6 +18,7 @@ let
     HEY_API_KEY_FILE = cfg.apiKeyFile;
     HEY_NOTES_DIR = cfg.notes.dir;
     HEY_NOTES_SECTION = if cfg.notes.dir == null then null else cfg.notes.section;
+    HEY_SHOW_MODEL = if cfg.showModel then "1" else null;
   };
 
   launch = lib.concatStringsSep " " (
@@ -101,6 +102,17 @@ in
         default = "um";
         description = "Man section of your own pages (HEY_NOTES_SECTION).";
       };
+    };
+
+    showModel = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = ''
+        After each answer, print a dim line naming the model that actually
+        replied (HEY_SHOW_MODEL). Useful behind a router that may pick a
+        different model than requested; "not reported by the server" is shown
+        when the reply doesn't say.
+      '';
     };
 
     enableZshIntegration = lib.mkOption {

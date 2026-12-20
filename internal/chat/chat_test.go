@@ -113,6 +113,30 @@ func TestRequestWithoutToolsHasNoToolsField(t *testing.T) {
 	}
 }
 
+// TestStreamReportsServedModel feeds model fields the way routers report the
+// model that actually served the request: only on some chunks, the first one
+// winning.
+func TestStreamReportsServedModel(t *testing.T) {
+	// Routers report the model that actually served the request, often only on
+	// the first chunk; later chunks may name something else or nothing.
+	srv := sse(t, nil,
+		`data: {"choices":[{"delta":{"content":"a"}}]}`,
+		`data: {"model":"openrouter/gpt-small","choices":[{"delta":{"content":"b"}}]}`,
+		`data: {"model":"something-else","choices":[{"delta":{"content":"c"}}]}`,
+		"data: [DONE]")
+	defer srv.Close()
+	got, err := (&Client{URL: srv.URL}).Stream(context.Background(), nil, &strings.Builder{})
+	if err != nil || got.Model != "openrouter/gpt-small" || got.Content != "abc" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	srv2 := sse(t, nil, `data: {"choices":[{"delta":{"content":"x"}}]}`, "data: [DONE]")
+	defer srv2.Close()
+	if got, _ := (&Client{URL: srv2.URL}).Stream(context.Background(), nil, &strings.Builder{}); got.Model != "" {
+		t.Fatalf("no model reported, got %q", got.Model)
+	}
+}
+
 // TestStreamAssemblesToolCalls feeds tool calls split across chunks the way
 // OpenAI-style streams send them: id and name first, arguments in pieces,
 // two calls interleaved by index.
