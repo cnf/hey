@@ -82,9 +82,13 @@ func run() error {
 			last = &st
 		}
 	}
-	tc := gatherContext(context.Background(), last, captured, manpage.ExecMan)
+	notes, warn := notesSource(os.Getenv)
+	if warn != "" {
+		fmt.Fprintln(os.Stderr, "hey: warning:", warn)
+	}
+	tc := gatherContext(context.Background(), last, captured, manpage.ExecMan, notes)
 	tc.status(os.Stdout)
-	tb := newToolbox(manpage.ExecMan, os.Stdout)
+	tb := newToolbox(manpage.ExecMan, notes, os.Stdout)
 	client.Tools = tb.tools()
 	question := strings.TrimSpace(strings.Join(flag.Args(), " "))
 	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr)

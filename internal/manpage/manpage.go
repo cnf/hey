@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -228,15 +229,54 @@ type Page struct {
 	Text string // plain text, formatting removed
 }
 
-// Lookup returns the first of candidates that has a man page.
+// Source says where man looks. The zero Source is the system manpath; a
+// notes Source is one directory and one section, e.g. ~/.config/man and
+// "um", read with `man -M dir -s section`, independent of MANPATH.
+type Source struct {
+	Dir     string
+	Section string
+}
+
+var validSection = regexp.MustCompile(`^[A-Za-z0-9]{1,16}$`)
+
+// Valid reports whether s is safe to pass to man: an absolute directory with
+// no NUL or newline, and a short alphanumeric section.
+func (s Source) Valid() bool {
+	if s == (Source{}) {
+		return true
+	}
+	return filepath.IsAbs(s.Dir) && !strings.ContainsAny(s.Dir, "\x00\n") &&
+		validSection.MatchString(s.Section)
+}
+
+func (s Source) args(name string) []string {
+	args := []string{"-P", "cat"}
+	if s.Dir != "" {
+		args = append(args, "-M", s.Dir)
+	}
+	if s.Section != "" {
+		args = append(args, "-s", s.Section)
+	}
+	return append(args, "--", name)
+}
+
+// Lookup returns the first of candidates that has a system man page.
 func Lookup(ctx context.Context, run Runner, candidates []string) (Page, error) {
+	return LookupIn(ctx, run, Source{}, candidates)
+}
+
+// LookupIn returns the first of candidates that has a page in src.
+func LookupIn(ctx context.Context, run Runner, src Source, candidates []string) (Page, error) {
+	if !src.Valid() {
+		return Page{}, errors.New("invalid man page source")
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	for _, name := range candidates {
 		if !ValidName(name) {
 			continue
 		}
-		out, err := run(ctx, "-P", "cat", "--", name)
+		out, err := run(ctx, src.args(name)...)
 		if errors.Is(err, ErrNotFound) {
 			continue
 		}

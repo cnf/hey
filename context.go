@@ -13,21 +13,24 @@ import (
 
 // manExcerpt is how much of the last command's man page is sent up front: the
 // name, synopsis and the start of the description, not the full option list.
+// The user's own notes page, if any, gets its own budget of the same size.
 const manExcerpt = 4 * 1024
 
 // terminalContext is what hey knows about the terminal before the first
-// question: the last command (from the zsh hook), its man page and the
-// captured output. Any part may be missing.
+// question: the last command (from the zsh hook), its man page, the user's
+// own notes on it and the captured output. Any part may be missing.
 type terminalContext struct {
 	last     *shellstate.State
 	command  *manpage.Command
 	page     *manpage.Page
 	noPage   bool // a command was found but has no man page
+	notes    *manpage.Page
 	captured string
 }
 
-// gatherContext looks up the man page for the last command, if there is one.
-func gatherContext(ctx context.Context, last *shellstate.State, captured string, run manpage.Runner) terminalContext {
+// gatherContext looks up the man page and the user's notes (when notes is
+// set) for the last command, if there is one.
+func gatherContext(ctx context.Context, last *shellstate.State, captured string, run manpage.Runner, notes *manpage.Source) terminalContext {
 	tc := terminalContext{last: last, captured: captured}
 	if last == nil {
 		return tc
@@ -49,6 +52,11 @@ func gatherContext(ctx context.Context, last *shellstate.State, captured string,
 		tc.noPage = true
 	}
 	// Any other error (man not installed, timeout): send no man context.
+	if notes != nil {
+		if n, err := manpage.LookupIn(ctx, run, *notes, cmd.Candidates); err == nil {
+			tc.notes = &n
+		}
+	}
 	return tc
 }
 
@@ -61,8 +69,11 @@ func (tc terminalContext) status(w io.Writer) {
 	switch {
 	case tc.page != nil:
 		dim("using man " + tc.page.Name)
-	case tc.noPage:
+	case tc.noPage && tc.notes == nil:
 		dim("no man page for " + tc.command.Name)
+	}
+	if tc.notes != nil {
+		dim("using your notes on " + tc.notes.Name)
 	}
 }
 
@@ -84,6 +95,14 @@ func (tc terminalContext) preamble() string {
 		}
 		parts = append(parts, head+":\n<command>\n"+l.Command+"\n</command>")
 	}
+	if n := tc.notes; n != nil {
+		text, cut := manpage.Excerpt(n.Text, manExcerpt)
+		head := "The user's own notes on this command (their personal man page; prefer it where it applies)"
+		if cut {
+			head += " (truncated; use get_manpage with source \"notes\" for the rest)"
+		}
+		parts = append(parts, head+":\n<notes name=\""+n.Name+"\">\n"+text+"\n</notes>")
+	}
 	switch {
 	case tc.page != nil:
 		text, cut := manpage.Excerpt(tc.page.Text, manExcerpt)
@@ -96,8 +115,10 @@ func (tc terminalContext) preamble() string {
 			head += " (truncated; use get_manpage for the rest)"
 		}
 		parts = append(parts, head+":\n<manpage "+attrs+">\n"+text+"\n</manpage>")
-	case tc.noPage:
+	case tc.noPage && tc.notes == nil:
 		parts = append(parts, fmt.Sprintf("There is no man page for %q on this system; don't guess its options, say if you are unsure.", tc.command.Name))
+	case tc.noPage:
+		parts = append(parts, fmt.Sprintf("There is no system man page for %q, only the user's notes above.", tc.command.Name))
 	}
 	if tc.captured != "" {
 		parts = append(parts, "Output of the last command:\n<terminal-output>\n"+tc.captured+"\n</terminal-output>")

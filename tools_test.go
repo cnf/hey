@@ -84,7 +84,7 @@ func runConverse(t *testing.T, script [][]string, questions string, man *fakeMan
 	srv := httptest.NewServer(model)
 	t.Cleanup(srv.Close)
 	var out, status, errOut strings.Builder
-	tb := newToolbox(man.run, &status)
+	tb := newToolbox(man.run, nil, &status)
 	client := &chat.Client{URL: srv.URL, Tools: tb.tools()}
 	if err := converse(client, tb, "ctx", "", strings.NewReader(questions), &out, &errOut); err != nil {
 		t.Fatal(err)

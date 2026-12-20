@@ -18,6 +18,7 @@ programs.hey = {
   # model = "auto";                                       # HEY_MODEL
   # url = "http://127.0.0.1:8888/v1/chat/completions";    # HEY_URL
   # apiKeyFile = "/run/secrets/hey-api-key";              # HEY_API_KEY_FILE
+  # notes.dir = "${config.xdg.configHome}/man";           # HEY_NOTES_DIR
   # kitty.key = "ctrl+shift+a";
 };
 ```
@@ -92,6 +93,27 @@ Each lookup shows a line like `(reading man git-rebase: OPTIONS)`. The tool runs
 the same fixed `man` call; the model picks which page to read, never what runs.
 It can use the tool at most three times per question.
 
+## Your own man pages (notes)
+
+If you keep personal man pages, e.g. `~/.config/man/manum/git.um` read with
+`man um git`, point `hey` at them:
+
+```sh
+export HEY_NOTES_DIR="$HOME/.config/man"   # holds man<section>/ subdirectories
+export HEY_NOTES_SECTION=um                # the default
+```
+
+or with home-manager:
+`programs.hey.notes.dir = "${config.xdg.configHome}/man";`.
+
+`hey` then looks up your page for the last command too (`git rebase` tries your
+`git-rebase`, then `git`), sends it before the system page, and shows
+`(using your notes on git)`. A command with only a notes page, like your own
+`hydrabus`, works as well. The model can read notes pages with `get_manpage`
+(`source: "notes"`). This reads the directory directly with
+`man -M <dir> -s <section>`, so it doesn't depend on `MANPATH` or `MANSECT`
+reaching the kitty overlay.
+
 ## Configuration
 
 | Variable           | Default                                       |
@@ -100,6 +122,8 @@ It can use the tool at most three times per question.
 | `HEY_MODEL`        | `auto` (let Arbiter route)                    |
 | `HEY_API_KEY_FILE` | unset: no token sent                          |
 | `HEY_API_KEY`      | unset: no token sent                          |
+| `HEY_NOTES_DIR`    | unset: no notes pages                         |
+| `HEY_NOTES_SECTION`| `um`                                          |
 
 ### API keys
 

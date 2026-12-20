@@ -39,10 +39,33 @@ var manpageTool = chat.Tool{
 	},
 }
 
+// manpageToolWithNotes is get_manpage plus a source argument, offered when the
+// user has their own notes pages.
+var manpageToolWithNotes = chat.Tool{
+	Type: "function",
+	Function: chat.Function{
+		Name: "get_manpage",
+		Description: "Read a man page, in full or one section of it (e.g. OPTIONS, EXAMPLES). " +
+			"source \"system\" (default) reads the installed man pages; source \"notes\" reads the " +
+			"user's own notes page for a command, which may hold their preferred usage. Use it when " +
+			"the excerpt you were given is not enough, or for another command. It only reads documentation.",
+		Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "name": {"type": "string", "description": "Page name, e.g. \"ls\" or \"git-rebase\"."},
+    "section": {"type": "string", "description": "Optional heading to return instead of the whole page, e.g. \"OPTIONS\"."},
+    "source": {"type": "string", "enum": ["system", "notes"], "description": "Which pages to read; default \"system\"."}
+  },
+  "required": ["name"]
+}`),
+	},
+}
+
 // toolbox runs the tools hey offers. The only one reads man pages through a
 // fixed `man` invocation; the model picks the page, never the program.
 type toolbox struct {
 	run    manpage.Runner
+	notes  *manpage.Source  // the user's notes pages; nil when not configured
 	status io.Writer        // dim progress lines for the user
 	pages  map[string]*page // looked up this session, including misses
 }
@@ -52,11 +75,16 @@ type page struct {
 	found bool
 }
 
-func newToolbox(run manpage.Runner, status io.Writer) *toolbox {
-	return &toolbox{run: run, status: status, pages: map[string]*page{}}
+func newToolbox(run manpage.Runner, notes *manpage.Source, status io.Writer) *toolbox {
+	return &toolbox{run: run, notes: notes, status: status, pages: map[string]*page{}}
 }
 
-func (tb *toolbox) tools() []chat.Tool { return []chat.Tool{manpageTool} }
+func (tb *toolbox) tools() []chat.Tool {
+	if tb.notes != nil {
+		return []chat.Tool{manpageToolWithNotes}
+	}
+	return []chat.Tool{manpageTool}
+}
 
 // call runs one tool call and returns the text to send back to the model.
 // Every failure is reported to the model as text, so it can carry on.
@@ -67,6 +95,7 @@ func (tb *toolbox) call(ctx context.Context, tc chat.ToolCall) string {
 	var args struct {
 		Name    string `json:"name"`
 		Section string `json:"section"`
+		Source  string `json:"source"`
 	}
 	if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
 		return "error: arguments must be JSON like {\"name\": \"ls\"}"
@@ -79,38 +108,54 @@ func (tb *toolbox) call(ctx context.Context, tc chat.ToolCall) string {
 	if len(section) > 64 || strings.ContainsAny(section, "\n\x1b") {
 		return "error: invalid section name"
 	}
+	var src manpage.Source
+	what := "man " + name
+	switch strings.TrimSpace(args.Source) {
+	case "", "system":
+	case "notes":
+		if tb.notes == nil {
+			return "error: the user has no notes pages configured"
+		}
+		src, what = *tb.notes, "your notes on "+name
+	default:
+		return `error: source must be "system" or "notes"`
+	}
 
-	label := "man " + name
+	label := what
 	if section != "" {
 		label += ": " + section
 	}
 	dimLine(tb.status, "reading "+label)
 
-	p, err := tb.lookup(ctx, name)
+	p, err := tb.lookup(ctx, src, name)
 	if err != nil {
-		return fmt.Sprintf("error: could not read the man page for %q: %v", name, err)
+		return fmt.Sprintf("error: could not read %s: %v", what, err)
 	}
 	if !p.found {
-		dimLine(tb.status, "no man page for "+name)
+		dimLine(tb.status, "no "+what)
+		if src.Dir != "" {
+			return fmt.Sprintf("The user has no notes page for %q.", name)
+		}
 		return fmt.Sprintf("There is no man page for %q on this system.", name)
 	}
 	return pageResult(name, section, p.text)
 }
 
-func (tb *toolbox) lookup(ctx context.Context, name string) (*page, error) {
-	if p, ok := tb.pages[name]; ok {
+func (tb *toolbox) lookup(ctx context.Context, src manpage.Source, name string) (*page, error) {
+	key := src.Dir + "\x00" + src.Section + "\x00" + name
+	if p, ok := tb.pages[key]; ok {
 		return p, nil
 	}
-	pg, err := manpage.Lookup(ctx, tb.run, []string{name})
+	pg, err := manpage.LookupIn(ctx, tb.run, src, []string{name})
 	switch {
 	case err == nil:
-		tb.pages[name] = &page{text: pg.Text, found: true}
+		tb.pages[key] = &page{text: pg.Text, found: true}
 	case errors.Is(err, manpage.ErrNotFound):
-		tb.pages[name] = &page{}
+		tb.pages[key] = &page{}
 	default:
 		return nil, err // not cached: a timeout may not recur
 	}
-	return tb.pages[name], nil
+	return tb.pages[key], nil
 }
 
 // pageResult renders a whole page or one section for the model, within

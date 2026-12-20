@@ -20,7 +20,7 @@ func TestGatherContextRealMan(t *testing.T) {
 		t.Skip("no man page for man on this system")
 	}
 	last := &shellstate.State{Command: "m -k foo", Expanded: "sudo -E man -k foo", Status: "16"}
-	tc := gatherContext(context.Background(), last, "", manpage.ExecMan)
+	tc := gatherContext(context.Background(), last, "", manpage.ExecMan, nil)
 	if tc.page == nil || tc.page.Name != "man" {
 		t.Fatalf("page = %+v, noPage = %v", tc.page, tc.noPage)
 	}

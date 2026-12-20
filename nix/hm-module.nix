@@ -16,6 +16,8 @@ let
     HEY_URL = cfg.url;
     HEY_MODEL = cfg.model;
     HEY_API_KEY_FILE = cfg.apiKeyFile;
+    HEY_NOTES_DIR = cfg.notes.dir;
+    HEY_NOTES_SECTION = if cfg.notes.dir == null then null else cfg.notes.section;
   };
 
   launch = lib.concatStringsSep " " (
@@ -69,6 +71,27 @@ in
         out of the Nix store; keep it mode 600 (e.g. an sops-nix or agenix
         secret). null sends no token, which is right for a local Arbiter.
       '';
+    };
+
+    notes = {
+      dir = lib.mkOption {
+        type = word;
+        default = null;
+        example = lib.literalExpression ''"''${config.xdg.configHome}/man"'';
+        description = ''
+          Directory holding your own man pages (HEY_NOTES_DIR), with a
+          man<section> subdirectory, e.g. ~/.config/man/manum. hey reads your
+          page for the last command with `man -M <dir> -s <section>` and sends
+          it before the system page; the model can also read notes pages with
+          get_manpage. Works regardless of MANPATH. null turns notes off.
+        '';
+      };
+
+      section = lib.mkOption {
+        type = lib.types.strMatching "[A-Za-z0-9]+";
+        default = "um";
+        description = "Man section of your own pages (HEY_NOTES_SECTION).";
+      };
     };
 
     enableZshIntegration = lib.mkOption {
