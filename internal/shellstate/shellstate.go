@@ -14,9 +14,10 @@ const MaxCommand = 4096
 
 // State is the last command recorded by the shell hook.
 type State struct {
-	Command string
-	Status  string // exit status; "" while the command is still running
-	Cwd     string
+	Command  string // as typed
+	Expanded string // with aliases expanded; "" from older hooks
+	Status   string // exit status; "" while the command is still running
+	Cwd      string
 }
 
 // Path is the state file for a kitty window. It must match the path in
@@ -33,7 +34,8 @@ func Path(getenv func(string) string, pid, window string) string {
 }
 
 // Read returns the recorded state, or false when there is none (no file, an
-// empty file from a fresh shell, or an unknown format).
+// empty file from a fresh shell, or an unknown format). It accepts v2 files
+// and v1 files, which shells that loaded an older hook still write.
 func Read(path string) (State, bool) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -44,13 +46,27 @@ func Read(path string) (State, bool) {
 	if err != nil {
 		return State{}, false
 	}
-	parts := strings.SplitN(string(b), "\x00", 4)
-	if len(parts) != 4 || parts[0] != "v1" || parts[3] == "" {
+	parts := strings.Split(string(b), "\x00")
+	var st State
+	switch {
+	case len(parts) == 4 && parts[0] == "v1":
+		st = State{Status: parts[1], Cwd: parts[2], Command: parts[3]}
+	case len(parts) == 5 && parts[0] == "v2":
+		st = State{Status: parts[1], Cwd: parts[2], Command: parts[3], Expanded: parts[4]}
+	default:
 		return State{}, false
 	}
-	st := State{Status: parts[1], Cwd: parts[2], Command: parts[3]}
-	if len(st.Command) > MaxCommand {
-		st.Command = st.Command[:MaxCommand] + "\n[...command truncated...]"
+	if st.Command == "" {
+		return State{}, false
 	}
+	st.Command = capCommand(st.Command)
+	st.Expanded = capCommand(st.Expanded)
 	return st, true
+}
+
+func capCommand(s string) string {
+	if len(s) > MaxCommand {
+		return s[:MaxCommand] + "\n[...command truncated...]"
+	}
+	return s
 }

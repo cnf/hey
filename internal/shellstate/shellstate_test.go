@@ -38,9 +38,16 @@ func TestRead(t *testing.T) {
 
 	st, ok := Read(write("v1\x001\x00/src\x00make\nall"))
 	if !ok || st != (State{Command: "make\nall", Status: "1", Cwd: "/src"}) {
-		t.Fatalf("got %+v, %v", st, ok)
+		t.Fatalf("v1: got %+v, %v", st, ok)
 	}
-	for _, bad := range []string{"", "v2\x000\x00/\x00ls", "v1\x000\x00/", "v1\x000\x00/\x00"} {
+	st, ok = Read(write("v2\x000\x00/src\x00ll x\x00ls -la x"))
+	if !ok || st != (State{Command: "ll x", Expanded: "ls -la x", Status: "0", Cwd: "/src"}) {
+		t.Fatalf("v2: got %+v, %v", st, ok)
+	}
+	for _, bad := range []string{
+		"", "v3\x000\x00/\x00ls\x00ls", "v2\x000\x00/\x00ls", "v1\x000\x00/\x00ls\x00ls",
+		"v1\x000\x00/", "v1\x000\x00/\x00", "v2\x000\x00/\x00\x00ls",
+	} {
 		if _, ok := Read(write(bad)); ok {
 			t.Errorf("%q: want no state", bad)
 		}
@@ -106,16 +113,29 @@ func TestHookRecordsLastCommand(t *testing.T) {
 	// A multi-line command that fails, then a blank Enter.
 	path, work, _ := runZsh(t, tempRoot(t), "cd sub\nprint -r -- 'a\nb'; false\n\n")
 	st, ok := Read(path)
-	want := State{Command: "print -r -- 'a\nb'; false", Status: "1", Cwd: filepath.Join(work, "sub")}
+	want := State{
+		Command:  "print -r -- 'a\nb'; false",
+		Expanded: "print -r -- 'a\nb'\nfalse", // zsh's normalised full text
+		Status:   "1",
+		Cwd:      filepath.Join(work, "sub"),
+	}
 	if !ok || st != want {
 		t.Fatalf("got %+v (%v), want %+v", st, ok, want)
+	}
+}
+
+func TestHookExpandsAliases(t *testing.T) {
+	path, _, _ := runZsh(t, tempRoot(t), "alias ll='ls -la'\nll / >/dev/null\n")
+	st, ok := Read(path)
+	if !ok || st.Command != "ll / >/dev/null" || !strings.HasPrefix(st.Expanded, "ls -la /") {
+		t.Fatalf("got %+v (%v)", st, ok)
 	}
 }
 
 func TestHookMarksRunningCommand(t *testing.T) {
 	// While cat runs, the file already names it, with no status yet.
 	_, work, out := runZsh(t, tempRoot(t), "cat -v -- $_hey_state\n")
-	want := "v1^@^@" + work + "^@cat -v -- $_hey_state"
+	want := "v2^@^@" + work + "^@cat -v -- $_hey_state^@"
 	if !strings.Contains(out, want) {
 		t.Fatalf("stdout %q lacks %q", out, want)
 	}

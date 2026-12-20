@@ -2,6 +2,7 @@
   lib,
   buildGoModule,
   zsh,
+  man,
   version ? "dev",
 }:
 
@@ -27,8 +28,12 @@ buildGoModule {
     "-w"
   ];
 
-  # The shell-hook tests run against a real zsh; they skip without one.
-  nativeCheckInputs = [ zsh ];
+  # The shell-hook and man lookup tests run against a real zsh and man; they
+  # skip without them. At runtime hey uses the user's own man (and manpath).
+  nativeCheckInputs = [
+    zsh
+    man
+  ];
   checkFlags = [ "-v" ];
 
   postInstall = ''

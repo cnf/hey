@@ -66,6 +66,24 @@ The hook only does anything inside kitty. On every command it writes one small
 file, `$XDG_RUNTIME_DIR/hey/<kitty pid>-<window id>`, which `hey` reads; it
 runs nothing else. Without the hook, `hey` works as before with output only.
 
+## Man pages
+
+When the hook has recorded a command, `hey` looks up its man page and sends the
+first 4 KiB (name, synopsis, start of the description) with your first
+question. It finds the program behind wrappers and prefixes (`sudo -E make` →
+`make`, `FOO=1 cargo build` → `cargo-build`, then `cargo`) and uses the
+alias-expanded command line, so `ll` finds `ls`. It shows what it used:
+
+```
+(command: git rebase -i HEAD~3)
+(using man git-rebase)
+```
+
+If there is no page it says so, to you and to the model. `hey` only ever runs
+`man -P cat -- <name>` with a validated name; it never runs `<command> --help`.
+It uses your `man` and manpath, so pages in your own man directories are found
+when `MANPATH` (or `man`'s config) includes them in kitty's environment.
+
 ## Configuration
 
 | Variable    | Default                                        |
