@@ -24,12 +24,24 @@ let
     HEY_MARKDOWN = if cfg.markdown then "1" else "0";
   };
 
+  # The chat window: a vertical split beside the shell by default, so the user
+  # can try a suggested command on the other side while the chat stays open,
+  # and --hold keeps the answer on screen after hey exits. Overlay is the old
+  # behaviour (covers the terminal, gone on exit: no use of the shell while it
+  # is open, and trying the advice loses the answer).
   launch = lib.concatStringsSep " " (
-    [
-      "launch"
-      "--type=overlay"
-      "--stdin-source=@last_cmd_output"
-    ]
+    [ "launch" ]
+    ++ (
+      if cfg.kitty.type == "split" then
+        [
+          "--type=window"
+          "--location=vsplit"
+          "--hold"
+        ]
+      else
+        [ "--type=overlay" ]
+    )
+    ++ [ "--stdin-source=@last_cmd_output" ]
     ++ lib.mapAttrsToList (k: v: "--env=${k}=${v}") env
     ++ [
       (lib.getExe cfg.package)
@@ -170,6 +182,20 @@ in
         type = lib.types.str;
         default = "ctrl+shift+a";
         description = "kitty key that opens hey on the last command's output.";
+      };
+
+      type = lib.mkOption {
+        type = lib.types.enum [
+          "split"
+          "overlay"
+        ];
+        default = "split";
+        description = ''
+          How hey opens: "split" puts it in a pane beside the shell (kept open
+          after it exits, via --hold, so the answer stays on screen and the
+          shell can be used while the chat is open); "overlay" covers the
+          window and disappears on exit.
+        '';
       };
     };
   };

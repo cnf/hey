@@ -5,7 +5,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -193,17 +192,16 @@ type options struct {
 // answers one question and returns instead of staying at the hey> prompt;
 // opt.markdown renders the reply's markdown as it streams.
 func converse(client *chat.Client, tb *toolbox, preamble, question, note string, images []chat.Image, questions io.Reader, out, errOut io.Writer, opt options, redactQ func(string) (string, int)) error {
-	in := bufio.NewScanner(questions)
+	prompts := newPromptReader(questions)
 	msgs := []chat.Message{{Role: "system", Content: systemPrompt(opt.markdown)}}
 	first := true
 	for {
 		if question == "" {
-			_, _ = fmt.Fprint(out, "\nhey> ")
-			if !in.Scan() {
-				_, _ = fmt.Fprintln(out)
-				return in.Err()
+			q, ok := prompts.next(out)
+			if !ok {
+				return nil
 			}
-			question = strings.TrimSpace(in.Text())
+			question = q
 			if question == "" || question == "exit" || question == "quit" {
 				return nil
 			}

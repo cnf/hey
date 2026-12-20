@@ -48,17 +48,26 @@ Requires kitty's shell integration (on by default for zsh).
 
 ```conf
 # kitty.conf
-map ctrl+shift+a launch --type=overlay --stdin-source=@last_cmd_output --env=HEY_URL=http://127.0.0.1:8080/v1/chat/completions hey --window=@active-kitty-window-id
+map ctrl+shift+a launch --type=window --location=vsplit --hold --stdin-source=@last_cmd_output --env=HEY_URL=http://127.0.0.1:8080/v1/chat/completions hey --window=@active-kitty-window-id
 ```
 
-The overlay gets kitty's environment, not your shell's, so pass `HEY_URL` (and
-any other settings) with `--env` as above; the home-manager module does this
-for you.
+`--location=vsplit` opens hey in a pane beside the shell, so you can run a
+suggested command on the other side while the chat stays open, and `--hold`
+keeps the pane (and its answer) on screen after hey exits: a shell runs below
+it. Close the pane with Ctrl-Shift-W when you are done with it. Use
+`--type=overlay` instead if you prefer the old full-window overlay that
+disappears on exit (home-manager: `programs.hey.kitty.type = "overlay"`).
 
-Press the key after a command; an overlay opens with that command's output as
+The pane gets kitty's environment, not your shell's, so pass `HEY_URL` (and any
+other settings) with `--env` as above; the home-manager module does this for
+you.
+
+Press the key after a command; hey opens with that command's output as
 context. Type questions at `hey>`; follow-ups keep the conversation. Empty line,
-`exit`, or Ctrl-D closes it (the conversation is discarded). Ctrl-C stops the
-current answer.
+`exit`, or Ctrl-D ends hey (the conversation is discarded; with `--hold` the
+pane then shows a shell). Ctrl-C stops the current answer. You can paste a
+multi-line block (an error, a stack trace) at the `hey>` prompt: it is sent as
+one question.
 
 You can also pipe anything in yourself: `make 2>&1 | hey why did this fail`.
 
