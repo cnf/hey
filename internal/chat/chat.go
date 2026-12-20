@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +24,49 @@ type Message struct {
 	Content    string     `json:"content,omitempty"`
 	ToolCalls  []ToolCall `json:"tool_calls,omitempty"`   // assistant asking for tools
 	ToolCallID string     `json:"tool_call_id,omitempty"` // role "tool": which call this answers
+	Images     []Image    `json:"-"`                      // user turn: attached images (see MarshalJSON)
+}
+
+// Image is an image attached to a user message.
+type Image struct {
+	MediaType string // e.g. "image/png"
+	Data      []byte
+}
+
+// contentPart is the OpenAI vision content array element shape.
+type contentPart struct {
+	Type     string    `json:"type"` // "text" or "image_url"
+	Text     string    `json:"text,omitempty"`
+	ImageURL *imageURL `json:"image_url,omitempty"`
+}
+
+type imageURL struct {
+	URL string `json:"url"` // data:<media type>;base64,<data>
+}
+
+// MarshalJSON sends a plain string when the message has no images (what every
+// text-only server expects) and the content-parts array when it does.
+func (m Message) MarshalJSON() ([]byte, error) {
+	if len(m.Images) == 0 {
+		type plain Message // without the method, so no recursion
+		return json.Marshal(plain(m))
+	}
+	parts := make([]contentPart, 0, len(m.Images)+1)
+	if m.Content != "" {
+		parts = append(parts, contentPart{Type: "text", Text: m.Content})
+	}
+	for _, img := range m.Images {
+		parts = append(parts, contentPart{Type: "image_url", ImageURL: &imageURL{
+			URL: "data:" + img.MediaType + ";base64," + base64.StdEncoding.EncodeToString(img.Data),
+		}})
+	}
+	type withParts struct {
+		Role       string        `json:"role"`
+		Content    []contentPart `json:"content"`
+		ToolCalls  []ToolCall    `json:"tool_calls,omitempty"`
+		ToolCallID string        `json:"tool_call_id,omitempty"`
+	}
+	return json.Marshal(withParts{Role: m.Role, Content: parts, ToolCalls: m.ToolCalls, ToolCallID: m.ToolCallID})
 }
 
 // ToolCall is a tool invocation requested by the model.

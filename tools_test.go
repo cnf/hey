@@ -40,8 +40,52 @@ type scriptedModel struct {
 }
 
 type recordedRequest struct {
-	Messages []chat.Message  `json:"messages"`
-	Tools    json.RawMessage `json:"tools"`
+	Messages []chat.Message    `json:"messages"` // content arrays are flattened to their text parts
+	Raw      []json.RawMessage `json:"-"`        // each message exactly as it went on the wire
+	Tools    json.RawMessage   `json:"tools"`
+}
+
+// UnmarshalJSON decodes messages tolerantly: a content-parts array (image
+// turns) is flattened to its text for the plain Message view, while Raw keeps
+// the original JSON for inspecting the wire form.
+func (r *recordedRequest) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Messages []json.RawMessage `json:"messages"`
+		Tools    json.RawMessage   `json:"tools"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	r.Tools, r.Raw = raw.Tools, raw.Messages
+	for _, m := range raw.Messages {
+		var flat struct {
+			Role       string          `json:"role"`
+			Content    json.RawMessage `json:"content"`
+			ToolCalls  []chat.ToolCall `json:"tool_calls"`
+			ToolCallID string          `json:"tool_call_id"`
+		}
+		if err := json.Unmarshal(m, &flat); err != nil {
+			return err
+		}
+		msg := chat.Message{Role: flat.Role, ToolCalls: flat.ToolCalls, ToolCallID: flat.ToolCallID}
+		if len(flat.Content) > 0 && flat.Content[0] == '[' {
+			var parts []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			}
+			if err := json.Unmarshal(flat.Content, &parts); err == nil {
+				for _, p := range parts {
+					if p.Type == "text" {
+						msg.Content += p.Text
+					}
+				}
+			}
+		} else {
+			_ = json.Unmarshal(flat.Content, &msg.Content)
+		}
+		r.Messages = append(r.Messages, msg)
+	}
+	return nil
 }
 
 func (m *scriptedModel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +146,7 @@ func runConverseOpts(t *testing.T, script [][]string, questions string, man *fak
 	var out, status, errOut strings.Builder
 	tb := newToolbox(man.run, nil, &status)
 	client := &chat.Client{URL: srv.URL, Tools: tb.tools()}
-	if err := converse(client, tb, "ctx", "", strings.NewReader(questions), &out, &errOut, options{showModel: showModel}, nil); err != nil {
+	if err := converse(client, tb, "ctx", "", "", nil, strings.NewReader(questions), &out, &errOut, options{showModel: showModel}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if errOut.Len() != 0 {

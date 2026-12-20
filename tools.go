@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"hey/internal/chat"
@@ -35,6 +37,24 @@ var manpageTool = chat.Tool{
     "section": {"type": "string", "description": "Optional heading to return instead of the whole page, e.g. \"OPTIONS\"."}
   },
   "required": ["name"]
+}`),
+	},
+}
+
+// showImageTool asks hey to display an image in the terminal (kitty graphics).
+var showImageTool = chat.Tool{
+	Type: "function",
+	Function: chat.Function{
+		Name: "show_image",
+		Description: "Display a PNG image file from the user's machine in their terminal, e.g. a diagram, " +
+			"screenshot or plot that would help explain something. The user sees it; you do not. Give a short caption.",
+		Parameters: json.RawMessage(`{
+  "type": "object",
+  "properties": {
+    "path": {"type": "string", "description": "Path to a PNG file, e.g. ~/plot.png or an absolute path."},
+    "caption": {"type": "string", "description": "Optional one-line caption shown above the image."}
+  },
+  "required": ["path"]
 }`),
 	},
 }
@@ -70,6 +90,9 @@ type toolbox struct {
 	pages  map[string]*page // looked up this session, including misses
 	// redact masks secrets in a tool result before it is sent; nil = as is.
 	redact func(string) (string, int)
+	// showImage displays an image in the terminal; nil means show_image isn't
+	// offered (e.g. not in kitty, or the model was started without it).
+	showImage func(path, caption string) (string, error)
 }
 
 type page struct {
@@ -82,15 +105,22 @@ func newToolbox(run manpage.Runner, notes *manpage.Source, status io.Writer) *to
 }
 
 func (tb *toolbox) tools() []chat.Tool {
+	list := []chat.Tool{manpageTool}
 	if tb.notes != nil {
-		return []chat.Tool{manpageToolWithNotes}
+		list[0] = manpageToolWithNotes
 	}
-	return []chat.Tool{manpageTool}
+	if tb.showImage != nil {
+		list = append(list, showImageTool)
+	}
+	return list
 }
 
 // call runs one tool call and returns the text to send back to the model.
 // Every failure is reported to the model as text, so it can carry on.
 func (tb *toolbox) call(ctx context.Context, tc chat.ToolCall) string {
+	if tc.Function.Name == showImageTool.Function.Name {
+		return tb.callShowImage(tc)
+	}
 	if tc.Function.Name != manpageTool.Function.Name {
 		return fmt.Sprintf("error: unknown tool %q", tc.Function.Name)
 	}
@@ -141,6 +171,39 @@ func (tb *toolbox) call(ctx context.Context, tc chat.ToolCall) string {
 		return fmt.Sprintf("There is no man page for %q on this system.", name)
 	}
 	return tb.result(pageResult(name, section, p.text))
+}
+
+// callShowImage handles show_image: it displays the image for the user and
+// tells the model what happened. It never reads images for the model; the user
+// sees it, the model does not.
+func (tb *toolbox) callShowImage(tc chat.ToolCall) string {
+	if tb.showImage == nil {
+		return "error: images can't be shown in this session"
+	}
+	var args struct {
+		Path    string `json:"path"`
+		Caption string `json:"caption"`
+	}
+	if err := json.Unmarshal([]byte(tc.Function.Arguments), &args); err != nil {
+		return `error: arguments must be JSON like {"path": "~/plot.png"}`
+	}
+	path := strings.TrimSpace(args.Path)
+	if path == "" {
+		return "error: path is required"
+	}
+	if strings.HasPrefix(path, "~/") {
+		if home := os.Getenv("HOME"); home != "" {
+			path = filepath.Join(home, path[2:])
+		}
+	}
+	if len(path) > 4096 || strings.ContainsAny(path, "\n\x00") {
+		return "error: invalid path"
+	}
+	res, err := tb.showImage(path, args.Caption)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return res
 }
 
 // result applies redaction to a tool result on its way to the model.

@@ -99,7 +99,7 @@ func TestConverseRedactsOnTheWire(t *testing.T) {
 	client := &chat.Client{URL: srv.URL}
 	preamble := "Last command (failed, exit status 1):\n<command>\ncurl -H 'Authorization: Bearer abcdef1234567890abcdef' https://x\n</command>\n\nOutput of the last command:\n<terminal-output>\npostgres://app:hunter2@db/prod\n</terminal-output>"
 	questions := "why did this fail? my key is sk-ant-abcdefghijklmnopqrstuvwx\nand this one? password=s3cr3t\n"
-	err := converse(client, nil, preamble, "", strings.NewReader(questions), &out, &errOut, options{}, redact)
+	err := converse(client, nil, preamble, "", "", nil, strings.NewReader(questions), &out, &errOut, options{}, redact)
 	if err != nil {
 		t.Fatal(err)
 	}

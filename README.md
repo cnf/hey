@@ -197,6 +197,37 @@ unaffected.
 Set `HEY_MARKDOWN=0` (or `programs.hey.markdown = false;`) for plain output,
 e.g. when a script captures the answer.
 
+## Images
+
+Two separate things:
+
+**Attach an image to a question** — send it to a vision model through the
+endpoint:
+
+```sh
+hey -i ~/plot.png what is wrong with this plot?
+hey what does @file:~/shot.png show?
+```
+
+`-i` can be repeated; `@file:PATH` in the question does the same. The image is
+sent as an OpenAI-style `image_url` content part (a `data:` URL, PNG/JPEG/GIF/
+WebP, up to 5 MiB) in the first message only. The model also gets the file
+path, so it can refer to the file. Nothing is shown in your terminal for this.
+
+**Show an image in the terminal** — the model can call `show_image` with a
+PNG path (and an optional caption) while it explains, and it appears where the
+cursor is, via kitty's graphics protocol:
+
+```
+(reading …)       ← model's own words
+(caption text)
+(showing plot.png)
+```
+
+Only PNG files inside your home directory are shown, up to 5 MiB, and only
+inside kitty. The tool is offered only when hey runs in kitty. The model does
+not see the image; you do.
+
 `HEY_URL` is the chat/completions endpoint itself, with scheme and path, e.g.
 `http://127.0.0.1:8080/v1/chat/completions`. `hey` stops with a message saying
 what's wrong if it's unset, has no `http://`/`https://`, or has no path.

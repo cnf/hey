@@ -26,7 +26,7 @@ func oneShotRun(t *testing.T, question, questions string, fail bool) (out, errOu
 	}))
 	defer srv.Close()
 	var o, e strings.Builder
-	err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", question, strings.NewReader(questions), &o, &e, options{oneShot: true}, nil)
+	err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", question, "", nil, strings.NewReader(questions), &o, &e, options{oneShot: true}, nil)
 	if (err != nil) != fail {
 		t.Fatalf("err = %v, want failure=%v", err, fail)
 	}

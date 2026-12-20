@@ -53,7 +53,7 @@ func TestConverseMarkdownOnTheWire(t *testing.T) {
 		model := &scriptedModel{t: t, script: [][]string{{text("try **this**\n")}, {text("next")}}}
 		srv := httptest.NewServer(model)
 		var out, errOut strings.Builder
-		err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", "q1", strings.NewReader("q2\nexit\n"), &out, &errOut, options{markdown: on}, nil)
+		err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", "q1", "", nil, strings.NewReader("q2\nexit\n"), &out, &errOut, options{markdown: on}, nil)
 		srv.Close()
 		if err != nil {
 			t.Fatal(err)
@@ -83,7 +83,7 @@ func TestConverseMarkdownNoTrailingNewline(t *testing.T) {
 	srv := httptest.NewServer(model)
 	defer srv.Close()
 	var out, errOut strings.Builder
-	err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", "q", strings.NewReader(""), &out, &errOut, options{markdown: true}, nil)
+	err := converse(&chat.Client{URL: srv.URL}, nil, "ctx", "q", "", nil, strings.NewReader(""), &out, &errOut, options{markdown: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
