@@ -68,6 +68,8 @@ type toolbox struct {
 	notes  *manpage.Source  // the user's notes pages; nil when not configured
 	status io.Writer        // dim progress lines for the user
 	pages  map[string]*page // looked up this session, including misses
+	// redact masks secrets in a tool result before it is sent; nil = as is.
+	redact func(string) (string, int)
 }
 
 type page struct {
@@ -138,7 +140,19 @@ func (tb *toolbox) call(ctx context.Context, tc chat.ToolCall) string {
 		}
 		return fmt.Sprintf("There is no man page for %q on this system.", name)
 	}
-	return pageResult(name, section, p.text)
+	return tb.result(pageResult(name, section, p.text))
+}
+
+// result applies redaction to a tool result on its way to the model.
+func (tb *toolbox) result(s string) string {
+	if tb.redact == nil {
+		return s
+	}
+	masked, n := tb.redact(s)
+	if note := redactNote(n); note != "" && tb.status != nil {
+		dimLine(tb.status, note)
+	}
+	return masked
 }
 
 func (tb *toolbox) lookup(ctx context.Context, src manpage.Source, name string) (*page, error) {

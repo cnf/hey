@@ -30,7 +30,9 @@ type terminalContext struct {
 }
 
 // gatherContext looks up the man page and the user's notes (when notes is
-// set) for the last command, if there is one.
+// set) for the last command, if there is one. Redaction of what is sent
+// happens in preamble, so the status line can still show the command as typed
+// and the man page name comes from the real command.
 func gatherContext(ctx context.Context, last *shellstate.State, captured string, run manpage.Runner, notes *manpage.Source) terminalContext {
 	tc := terminalContext{last: last, captured: captured}
 	if last == nil {
@@ -79,6 +81,8 @@ func (tc terminalContext) status(w io.Writer) {
 }
 
 // preamble renders the context for the first message; "" when there is none.
+// It is not redacted: redaction happens on the whole outgoing message in
+// converse, so the status line can still show the command as typed.
 func (tc terminalContext) preamble() string {
 	var parts []string
 	if l := tc.last; l != nil {

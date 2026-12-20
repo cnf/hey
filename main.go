@@ -61,6 +61,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Redaction of secrets before anything is sent is on by default.
+	redactSecrets, err := boolEnvDefault(os.Getenv, "HEY_REDACT", true)
+	if err != nil {
+		return err
+	}
 
 	captured, piped, err := readContext(os.Stdin)
 	if err != nil {
@@ -110,17 +115,33 @@ func run() error {
 	if screenErr != nil {
 		dimLine(os.Stdout, "couldn't read the output from kitty: "+screenErr.Error()+`; see "Typing hey at the prompt" in the README`)
 	}
-	tb := newToolbox(manpage.ExecMan, notes, os.Stdout)
-	client.Tools = tb.tools()
+	// The question itself may contain a secret (e.g. "is this token valid?
+	// sk-..."); everything sent is redacted in converse, at the point it is sent.
 	question := strings.TrimSpace(strings.Join(flag.Args(), " "))
-	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel)
+	tb := newToolbox(manpage.ExecMan, notes, os.Stdout)
+	tb.redact = func(s string) (string, int) {
+		if !redactSecrets {
+			return s, 0
+		}
+		return redact(s)
+	}
+	client.Tools = tb.tools()
+	// Every outgoing message (the first, with its context, and follow-ups) is
+	// redacted here, the one place a question becomes a request.
+	redactQ := func(s string) (string, int) { return s, 0 }
+	if redactSecrets {
+		redactQ = redact
+	}
+	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel, redactQ)
 }
 
 // converse runs the question/answer loop: question is the optional first
 // question (from argv), further questions are read line by line from questions.
-// preamble (the terminal context) is sent once, with the first question. tb
-// runs the model's tool calls; nil means the model gets no tools.
-func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool) error {
+// preamble (the terminal context, already redacted) is sent once, with the
+// first question. tb runs the model's tool calls; nil means the model gets no
+// tools. redactQ masks secrets in each question before it is sent; nil leaves
+// questions as typed.
+func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool, redactQ func(string) (string, int)) error {
 	in := bufio.NewScanner(questions)
 	msgs := []chat.Message{{Role: "system", Content: systemPrompt}}
 	first := true
@@ -140,6 +161,12 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 		content := question
 		if first {
 			content = firstMessage(preamble, question)
+		}
+		if redactQ != nil {
+			if masked, n := redactQ(content); n > 0 {
+				dimLine(out, redactNote(n))
+				content = masked
+			}
 		}
 		turn, err := answer(client, tb, append(msgs, chat.Message{Role: "user", Content: content}), out, showModel)
 		if turn != nil {
@@ -250,6 +277,15 @@ func boolEnv(getenv func(string) string, key string) (bool, error) {
 	default:
 		return false, fmt.Errorf("%s=%q is not a yes/no setting; use 1/true/yes/on or 0/false/no/off", key, v)
 	}
+}
+
+// boolEnvDefault reads a yes/no setting like boolEnv, with a default when the
+// variable is unset.
+func boolEnvDefault(getenv func(string) string, key string, def bool) (bool, error) {
+	if strings.TrimSpace(getenv(key)) == "" {
+		return def, nil
+	}
+	return boolEnv(getenv, key)
 }
 
 func envOr(key, def string) string {

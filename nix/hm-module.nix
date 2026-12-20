@@ -19,6 +19,7 @@ let
     HEY_NOTES_DIR = cfg.notes.dir;
     HEY_NOTES_SECTION = if cfg.notes.dir == null then null else cfg.notes.section;
     HEY_SHOW_MODEL = if cfg.showModel then "1" else null;
+    HEY_REDACT = if cfg.redact then "1" else "0";
   };
 
   launch = lib.concatStringsSep " " (
@@ -112,6 +113,17 @@ in
         replied (HEY_SHOW_MODEL). Useful behind a router that may pick a
         different model than requested; "not reported by the server" is shown
         when the reply doesn't say.
+      '';
+    };
+
+    redact = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Mask secret-looking values (tokens, passwords, auth headers, private
+        keys, credentials in URLs) in what is sent to the endpoint
+        (HEY_REDACT). Pattern-based, so not a guarantee; turn off only if it
+        hides something you need the model to see.
       '';
     };
 

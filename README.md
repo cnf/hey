@@ -163,6 +163,7 @@ reaching the kitty overlay.
 | `HEY_NOTES_DIR`     | unset: no notes pages                          |
 | `HEY_NOTES_SECTION` | `um`                                           |
 | `HEY_SHOW_MODEL`    | unset (off): `1`/`true`/`yes`/`on` shows it    |
+| `HEY_REDACT`        | on; `0` turns secret redaction off             |
 
 With `HEY_SHOW_MODEL=1` (or `programs.hey.showModel = true;`), each answer is
 followed by a dim line with the model that actually replied, as the server
@@ -179,6 +180,22 @@ server)`. With tool calls, the line appears once, after the final answer.
 `HEY_URL` is the chat/completions endpoint itself, with scheme and path, e.g.
 `http://127.0.0.1:8080/v1/chat/completions`. `hey` stops with a message saying
 what's wrong if it's unset, has no `http://`/`https://`, or has no path.
+
+### Secret redaction
+
+Before anything is sent to the endpoint, `hey` masks secret-looking values in
+the command line, the output, your questions and tool results: `Authorization`
+and `X-API-Key` headers, `Bearer` tokens, `password=`/`token=`/`"client_secret":`
+style keys and values, `--password`-style flags, `user:password@` in URLs, PEM
+private key blocks, and common token formats (AWS, GitHub, OpenAI/Anthropic,
+Stripe, Google, Slack, GitLab, npm, JWTs). Masked values read `[REDACTED]`, and
+a dim `(redacted N secret-looking values before sending)` line tells you when
+it happened. Your own terminal still shows everything as typed.
+
+It is pattern-based, so it is a safety net, not a guarantee: an unusual secret
+format gets through. The way to be sure is not to put secrets in terminal
+commands. `HEY_REDACT=0` (or `programs.hey.redact = false;`) turns it off if it
+hides something you need the model to see.
 
 ### API keys
 
