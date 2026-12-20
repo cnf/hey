@@ -54,7 +54,7 @@ func gatherContext(ctx context.Context, last *shellstate.State, captured string,
 
 // status writes the dim lines that tell the user what context hey is using.
 func (tc terminalContext) status(w io.Writer) {
-	dim := func(s string) { _, _ = fmt.Fprintf(w, "\x1b[2m(%s)\x1b[0m\n", s) }
+	dim := func(s string) { dimLine(w, s) }
 	if tc.last != nil {
 		dim("command: " + oneLine(tc.last.Command, 70))
 	}
@@ -93,7 +93,7 @@ func (tc terminalContext) preamble() string {
 		}
 		head := "Start of the man page for that command"
 		if cut {
-			head += " (truncated; the full option list is not included)"
+			head += " (truncated; use get_manpage for the rest)"
 		}
 		parts = append(parts, head+":\n<manpage "+attrs+">\n"+text+"\n</manpage>")
 	case tc.noPage:

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -51,8 +52,8 @@ func TestStreamConcatenatesDeltas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != "Hello" || out.String() != "Hello" {
-		t.Fatalf("reply %q, written %q", got, out.String())
+	if got.Content != "Hello" || out.String() != "Hello" || got.ToolCalls != nil {
+		t.Fatalf("reply %+v, written %q", got, out.String())
 	}
 }
 
@@ -60,8 +61,8 @@ func TestStreamWithoutDoneStillReturnsReply(t *testing.T) {
 	srv := sse(t, nil, delta("partial"))
 	defer srv.Close()
 	got, err := (&Client{URL: srv.URL}).Stream(context.Background(), nil, &strings.Builder{})
-	if err != nil || got != "partial" {
-		t.Fatalf("got %q, %v", got, err)
+	if err != nil || got.Content != "partial" {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 
@@ -69,8 +70,8 @@ func TestStreamErrorEvent(t *testing.T) {
 	srv := sse(t, nil, delta("a"), `data: {"error":{"message":"upstream died"}}`)
 	defer srv.Close()
 	got, err := (&Client{URL: srv.URL}).Stream(context.Background(), nil, &strings.Builder{})
-	if err == nil || !strings.Contains(err.Error(), "upstream died") || got != "a" {
-		t.Fatalf("got %q, %v", got, err)
+	if err == nil || !strings.Contains(err.Error(), "upstream died") || got.Content != "a" {
+		t.Fatalf("got %+v, %v", got, err)
 	}
 }
 
@@ -85,12 +86,76 @@ func TestStreamHTTPError(t *testing.T) {
 	}
 }
 
-func TestRequestHasNoTools(t *testing.T) {
+func TestRequestWithoutToolsHasNoToolsField(t *testing.T) {
 	b, err := json.Marshal(request{Model: "auto", Stream: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(b), "tool") {
 		t.Fatalf("request carries tool fields: %s", b)
+	}
+}
+
+// TestStreamAssemblesToolCalls feeds tool calls split across chunks the way
+// OpenAI-style streams send them: id and name first, arguments in pieces,
+// two calls interleaved by index.
+func TestStreamAssemblesToolCalls(t *testing.T) {
+	tools := []Tool{{Type: "function", Function: Function{Name: "get_manpage", Description: "d", Parameters: json.RawMessage(`{"type":"object"}`)}}}
+	srv := sse(t, func(_ *http.Request, req request) {
+		if !reflect.DeepEqual(req.Tools, tools) {
+			t.Errorf("tools sent: %+v", req.Tools)
+		}
+	},
+		delta("Let me check. "),
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"get_manpage","arguments":""}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"id":"call_b","type":"function","function":{"name":"get_manpage","arguments":"{\"name\":"}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"name\":\"git\","}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"section\":\"OPTIONS\"}"}}]}}]}`,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":1,"function":{"arguments":"\"ls\"}"}}]}}]}`,
+		"data: [DONE]")
+	defer srv.Close()
+
+	var out strings.Builder
+	got, err := (&Client{URL: srv.URL, Tools: tools}).Stream(context.Background(), nil, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ToolCall{
+		{ID: "call_a", Type: "function", Function: FunctionCall{Name: "get_manpage", Arguments: `{"name":"git","section":"OPTIONS"}`}},
+		{ID: "call_b", Type: "function", Function: FunctionCall{Name: "get_manpage", Arguments: `{"name":"ls"}`}},
+	}
+	if !reflect.DeepEqual(got.ToolCalls, want) {
+		t.Fatalf("tool calls:\n got %+v\nwant %+v", got.ToolCalls, want)
+	}
+	if got.Content != "Let me check. " || out.String() != "Let me check. " {
+		t.Fatalf("content %q, written %q (tool calls must not be printed)", got.Content, out.String())
+	}
+}
+
+func TestStreamToolCallWithoutIDGetsOne(t *testing.T) {
+	srv := sse(t, nil,
+		`data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"get_manpage","arguments":"{}"}}]}}]}`)
+	defer srv.Close()
+	got, err := (&Client{URL: srv.URL}).Stream(context.Background(), nil, &strings.Builder{})
+	if err != nil || len(got.ToolCalls) != 1 || got.ToolCalls[0].ID == "" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestMessageEncoding(t *testing.T) {
+	cases := []struct {
+		m    Message
+		want string
+	}{
+		{Message{Role: "user", Content: "hi"}, `{"role":"user","content":"hi"}`},
+		{Message{Role: "assistant", ToolCalls: []ToolCall{{ID: "c", Type: "function", Function: FunctionCall{Name: "f", Arguments: "{}"}}}},
+			`{"role":"assistant","tool_calls":[{"id":"c","type":"function","function":{"name":"f","arguments":"{}"}}]}`},
+		{Message{Role: "tool", ToolCallID: "c", Content: "page"}, `{"role":"tool","content":"page","tool_call_id":"c"}`},
+	}
+	for _, c := range cases {
+		b, err := json.Marshal(c.m)
+		if err != nil || string(b) != c.want {
+			t.Errorf("got %s (%v), want %s", b, err, c.want)
+		}
 	}
 }

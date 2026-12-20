@@ -43,7 +43,7 @@ func TestConverseMultiTurn(t *testing.T) {
 
 	client := &chat.Client{URL: srv.URL, Model: "auto", SessionID: "hey-test"}
 	var out, errOut strings.Builder
-	err := converse(client, "error: cannot find -lfoo", "what does that error mean",
+	err := converse(client, nil, "error: cannot find -lfoo", "what does that error mean",
 		strings.NewReader("and the fix?\nexit\n"), &out, &errOut)
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +94,7 @@ func TestConverseFailedTurnIsRetryable(t *testing.T) {
 	defer srv.Close()
 
 	var out, errOut strings.Builder
-	err := converse(&chat.Client{URL: srv.URL}, "boom", "why?", strings.NewReader("why?\n"), &out, &errOut)
+	err := converse(&chat.Client{URL: srv.URL}, nil, "boom", "why?", strings.NewReader("why?\n"), &out, &errOut)
 	if err != nil {
 		t.Fatal(err)
 	}

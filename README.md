@@ -1,8 +1,8 @@
 # hey
 
 A read-only terminal assistant for kitty + zsh. Ask about your last command's
-output; get explanations back as text. `hey` never runs commands, sends no tools
-to the model, and never writes to your shell.
+output; get explanations back as text. `hey` never runs commands for the model,
+and never writes to your shell; the model's only tool reads man pages.
 
 ## Install with Nix (home-manager)
 
@@ -83,6 +83,13 @@ If there is no page it says so, to you and to the model. `hey` only ever runs
 `man -P cat -- <name>` with a validated name; it never runs `<command> --help`.
 It uses your `man` and manpath, so pages in your own man directories are found
 when `MANPATH` (or `man`'s config) includes them in kitty's environment.
+
+When the excerpt isn't enough, the model can read more with its one tool,
+`get_manpage`: a whole page (up to 24 KiB, then a list of its sections) or a
+single section such as `OPTIONS` or `EXAMPLES`, for this or any other command.
+Each lookup shows a line like `(reading man git-rebase: OPTIONS)`. The tool runs
+the same fixed `man` call; the model picks which page to read, never what runs.
+It can use the tool at most three times per question.
 
 ## Configuration
 

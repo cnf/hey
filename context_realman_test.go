@@ -31,4 +31,19 @@ func TestGatherContextRealMan(t *testing.T) {
 	if strings.ContainsAny(pre, "\b\x1b") {
 		t.Fatal("formatting codes left in the man text")
 	}
+
+	// The tool's section lookup works on a real page, not just fixtures.
+	names := manpage.SectionNames(tc.page.Text)
+	if len(names) < 3 || names[0] != "NAME" {
+		t.Fatalf("sections of man(1): %v", names)
+	}
+	for _, n := range names {
+		if strings.Contains(n, "(1)") {
+			t.Fatalf("header/footer taken as a section: %q in %v", n, names)
+		}
+	}
+	got := pageResult("man", "synopsis", tc.page.Text)
+	if !strings.HasPrefix(got, "Section synopsis of the man page") || !strings.Contains(got, "SYNOPSIS\n") {
+		t.Fatalf("SYNOPSIS lookup: %.300q", got)
+	}
 }
