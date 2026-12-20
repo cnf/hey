@@ -86,6 +86,23 @@ func TestStreamHTTPError(t *testing.T) {
 	}
 }
 
+func TestStreamBearerToken(t *testing.T) {
+	var got []string
+	srv := sse(t, func(r *http.Request, _ request) {
+		got = append(got, r.Header.Get("Authorization"))
+	}, "data: [DONE]")
+	defer srv.Close()
+
+	for _, key := range []string{"sk-test-123", ""} {
+		if _, err := (&Client{URL: srv.URL, APIKey: key}).Stream(context.Background(), nil, &strings.Builder{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got[0] != "Bearer sk-test-123" || got[1] != "" {
+		t.Fatalf("Authorization headers %q; want the token, then none at all", got)
+	}
+}
+
 func TestRequestWithoutToolsHasNoToolsField(t *testing.T) {
 	b, err := json.Marshal(request{Model: "auto", Stream: true})
 	if err != nil {

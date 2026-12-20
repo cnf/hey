@@ -17,6 +17,7 @@ programs.hey = {
   enable = true;
   # model = "auto";                                       # HEY_MODEL
   # url = "http://127.0.0.1:8888/v1/chat/completions";    # HEY_URL
+  # apiKeyFile = "/run/secrets/hey-api-key";              # HEY_API_KEY_FILE
   # kitty.key = "ctrl+shift+a";
 };
 ```
@@ -93,10 +94,29 @@ It can use the tool at most three times per question.
 
 ## Configuration
 
-| Variable    | Default                                        |
-|-------------|------------------------------------------------|
-| `HEY_URL`   | `http://127.0.0.1:8888/v1/chat/completions`   |
-| `HEY_MODEL` | `auto` (let Arbiter route)                     |
+| Variable           | Default                                       |
+|--------------------|-----------------------------------------------|
+| `HEY_URL`          | `http://127.0.0.1:8888/v1/chat/completions`   |
+| `HEY_MODEL`        | `auto` (let Arbiter route)                    |
+| `HEY_API_KEY_FILE` | unset: no token sent                          |
+| `HEY_API_KEY`      | unset: no token sent                          |
+
+### API keys
+
+A local Arbiter needs no key. For an endpoint that does, put the token in a
+file only you can read and point `HEY_API_KEY_FILE` at it; `hey` sends it as
+`Authorization: Bearer <token>`:
+
+```sh
+install -Dm 600 /dev/null ~/.config/hey/api-key && $EDITOR ~/.config/hey/api-key
+export HEY_API_KEY_FILE="$HOME/.config/hey/api-key"
+```
+
+With home-manager, set `programs.hey.apiKeyFile = "/run/secrets/hey-api-key";`
+(a string, so the key never lands in the Nix store; sops-nix or agenix work
+well). `HEY_API_KEY` takes the token directly, for quick tests; setting both is
+an error. `hey` warns if the file is readable by others, or if the token would
+go unencrypted over `http://` to anything but this machine.
 
 Every `hey` in the same kitty window sends the same `X-Session-Id`
 (`hey-<kitty pid>-<window id>`), so Arbiter can treat them as one session.

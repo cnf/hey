@@ -60,9 +60,20 @@ func run() error {
 	}
 	defer func() { _ = tty.Close() }()
 
+	key, err := apiKey(os.Getenv, readKeyFile)
+	if err != nil {
+		return err
+	}
+	url := envOr("HEY_URL", defaultURL)
+	if key != "" {
+		if why := insecureKeyURL(url); why != "" {
+			fmt.Fprintln(os.Stderr, "hey: warning:", why)
+		}
+	}
 	client := &chat.Client{
-		URL:       envOr("HEY_URL", defaultURL),
+		URL:       url,
 		Model:     envOr("HEY_MODEL", defaultModel),
+		APIKey:    key,
 		SessionID: sessionID(*window, os.Getenv),
 	}
 	var last *shellstate.State

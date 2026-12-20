@@ -61,6 +61,7 @@ type Reply struct {
 type Client struct {
 	URL       string
 	Model     string
+	APIKey    string // sent as "Authorization: Bearer <key>" when non-empty
 	SessionID string // sent as X-Session-Id when non-empty
 	Tools     []Tool // offered to the model; none means text only
 	HTTP      *http.Client
@@ -111,6 +112,9 @@ func (c *Client) Stream(ctx context.Context, msgs []Message, w io.Writer) (Reply
 	req.Header.Set("Accept", "text/event-stream")
 	if c.SessionID != "" {
 		req.Header.Set("X-Session-Id", c.SessionID)
+	}
+	if c.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
 	}
 
 	hc := c.HTTP

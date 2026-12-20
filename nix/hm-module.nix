@@ -15,6 +15,7 @@ let
   env = lib.filterAttrs (_: v: v != null) {
     HEY_URL = cfg.url;
     HEY_MODEL = cfg.model;
+    HEY_API_KEY_FILE = cfg.apiKeyFile;
   };
 
   launch = lib.concatStringsSep " " (
@@ -53,6 +54,21 @@ in
       default = null;
       example = "auto";
       description = "Model or alias to request (HEY_MODEL). null uses hey's default, \"auto\".";
+    };
+
+    apiKeyFile = lib.mkOption {
+      # A path string, not a Nix path: a Nix path would copy the key into the
+      # world-readable store.
+      type = word;
+      default = null;
+      example = "/run/secrets/hey-api-key";
+      description = ''
+        File holding a bearer token for the endpoint (HEY_API_KEY_FILE), for
+        servers that need one. hey reads it at startup and sends
+        `Authorization: Bearer <token>`. Give it as a string so the key stays
+        out of the Nix store; keep it mode 600 (e.g. an sops-nix or agenix
+        secret). null sends no token, which is right for a local Arbiter.
+      '';
     };
 
     enableZshIntegration = lib.mkOption {
