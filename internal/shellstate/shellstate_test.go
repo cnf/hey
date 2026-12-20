@@ -175,3 +175,65 @@ func TestHookInactiveOutsideKitty(t *testing.T) {
 		t.Fatalf("hook wrote state outside kitty (stat err %v)", err)
 	}
 }
+
+// TestHookSkipsHey checks that running hey (typed form) doesn't overwrite the
+// record of the command it asks about, in any of the ways it can be spelled.
+func TestHookSkipsHey(t *testing.T) {
+	dir := tempRoot(t)
+	bin := filepath.Join(dir, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A stand-in hey that only proves it ran.
+	if err := os.WriteFile(filepath.Join(bin, "hey"), []byte("#!/bin/sh\necho ran-hey \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	script := "PATH=" + bin + ":$PATH\n" +
+		"false\n" +
+		"hey what is this?\n" + // alias → noglob hey; the ? must not glob
+		"noglob hey again\n" +
+		bin + "/hey by path\n" +
+		"\\hey bypassing the alias\n"
+	path, _, out := runZsh(t, tempRoot(t), script)
+	st, ok := Read(path)
+	if !ok || st.Command != "false" || st.Status != "1" {
+		t.Fatalf("hey overwrote the last command: %+v (%v)", st, ok)
+	}
+	for _, want := range []string{"ran-hey what is this?", "ran-hey again", "ran-hey by path", "ran-hey bypassing the alias"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "no matches found") {
+		t.Errorf("zsh globbed the ?:\n%s", out)
+	}
+}
+
+func TestHookStillRecordsHeyLikeCommands(t *testing.T) {
+	path, _, _ := runZsh(t, tempRoot(t), "print -r -- hey\n")
+	if st, ok := Read(path); !ok || st.Command != "print -r -- hey" {
+		t.Fatalf("got %+v (%v)", st, ok)
+	}
+}
+
+func TestHookAliasOutsideKitty(t *testing.T) {
+	zsh, err := exec.LookPath("zsh")
+	if err != nil {
+		t.Skip("zsh not installed")
+	}
+	hook, err := filepath.Abs("../../shell/hey.zsh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := tempRoot(t)
+	cmd := exec.Command(zsh, "-f", "-i")
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + root}
+	cmd.Stdin = strings.NewReader("source " + hook + "\nprint -r -- ${aliases[hey]}\nalias hey=myhey\nsource " + hook + "\nprint -r -- ${aliases[hey]}\n")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("zsh: %v\n%s", err, out)
+	}
+	if got := strings.Fields(string(out)); len(got) < 3 || got[0] != "noglob" || got[len(got)-1] != "myhey" {
+		t.Fatalf("aliases: %q (want noglob hey, then the user's own alias kept)", out)
+	}
+}

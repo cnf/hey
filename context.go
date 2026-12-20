@@ -20,12 +20,13 @@ const manExcerpt = 4 * 1024
 // question: the last command (from the zsh hook), its man page, the user's
 // own notes on it and the captured output. Any part may be missing.
 type terminalContext struct {
-	last     *shellstate.State
-	command  *manpage.Command
-	page     *manpage.Page
-	noPage   bool // a command was found but has no man page
-	notes    *manpage.Page
-	captured string
+	last       *shellstate.State
+	command    *manpage.Command
+	page       *manpage.Page
+	noPage     bool // a command was found but has no man page
+	notes      *manpage.Page
+	captured   string
+	fromScreen bool // captured was read from kitty's screen, not piped in
 }
 
 // gatherContext looks up the man page and the user's notes (when notes is
@@ -121,7 +122,13 @@ func (tc terminalContext) preamble() string {
 		parts = append(parts, fmt.Sprintf("There is no system man page for %q, only the user's notes above.", tc.command.Name))
 	}
 	if tc.captured != "" {
-		parts = append(parts, "Output of the last command:\n<terminal-output>\n"+tc.captured+"\n</terminal-output>")
+		head := "Output of the last command"
+		if tc.fromScreen {
+			// kitty's last_non_empty_output: if the last command printed
+			// nothing, this is an earlier command's output.
+			head = "Most recent command output on screen (from the last command, or an earlier one if the last printed nothing)"
+		}
+		parts = append(parts, head+":\n<terminal-output>\n"+tc.captured+"\n</terminal-output>")
 	}
 	return strings.Join(parts, "\n\n")
 }

@@ -55,6 +55,37 @@ current answer.
 
 You can also pipe anything in yourself: `make 2>&1 | hey why did this fail`.
 
+## Typing hey at the prompt
+
+With the zsh hook loaded you can also just type the question after a command:
+
+```
+$ make
+...error...
+$ hey what does that error mean?
+```
+
+The hook aliases `hey` to `noglob hey`, so the `?` isn't taken as a glob, and it
+doesn't record `hey` itself as the last command. An apostrophe still starts a
+shell quote, so write `whats`, or quote the question. The answer is followed by
+a `hey>` prompt for follow-ups; an empty line returns to the shell.
+
+To see the output, `hey` asks kitty for it with
+`kitten @ get-text --self --extent last_non_empty_output` (the most recent
+output that isn't empty, so not `hey`'s own). That needs kitty remote control,
+which is off by default. The smallest setting that works:
+
+```conf
+# kitty.conf
+allow_remote_control password
+remote_control_password "" get-text
+```
+
+This lets programs running inside kitty read window text without a password,
+and nothing else. Note that it covers every kitty window, not just the one hey
+runs in. If remote control isn't enabled, `hey` still answers, without the
+output, and says why. The hotkey works without any of this.
+
 ## zsh setup (optional, recommended)
 
 ```sh

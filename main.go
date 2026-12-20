@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
 	"regexp"
 	"strings"
@@ -48,9 +49,18 @@ func run() error {
 	window := flag.String("window", "", "kitty window id the session belongs to (use @active-kitty-window-id in the launch mapping)")
 	flag.Parse()
 
-	captured, err := readContext(os.Stdin)
+	captured, piped, err := readContext(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("reading stdin: %w", err)
+	}
+	// Typed at the prompt inside kitty (`hey why did that fail`): nothing is
+	// piped in, so ask kitty for the output. This must come before hey prints
+	// anything, or its own output would be the most recent one.
+	fromScreen, screenErr := false, error(nil)
+	if !piped && *window == "" && os.Getenv("KITTY_WINDOW_ID") != "" {
+		if captured, screenErr = screenOutput(context.Background(), exec.LookPath, execText); screenErr == nil {
+			fromScreen = true
+		}
 	}
 
 	// Stdin may be the piped output, so questions come from the terminal.
@@ -87,7 +97,11 @@ func run() error {
 		fmt.Fprintln(os.Stderr, "hey: warning:", warn)
 	}
 	tc := gatherContext(context.Background(), last, captured, manpage.ExecMan, notes)
+	tc.fromScreen = fromScreen
 	tc.status(os.Stdout)
+	if screenErr != nil {
+		dimLine(os.Stdout, "couldn't read the output from kitty: "+screenErr.Error()+`; see "Typing hey at the prompt" in the README`)
+	}
 	tb := newToolbox(manpage.ExecMan, notes, os.Stdout)
 	client.Tools = tb.tools()
 	question := strings.TrimSpace(strings.Join(flag.Args(), " "))
@@ -177,17 +191,17 @@ func withoutTools(c *chat.Client) *chat.Client {
 	return &cp
 }
 
-// readContext returns piped stdin (ANSI-stripped, tail-truncated), or "" when
-// stdin is a terminal.
-func readContext(f *os.File) (string, error) {
+// readContext returns piped stdin (ANSI-stripped, tail-truncated) and whether
+// stdin was piped at all; a terminal on stdin gives "", false.
+func readContext(f *os.File) (string, bool, error) {
 	if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice != 0 {
-		return "", nil
+		return "", false, nil
 	}
 	b, err := io.ReadAll(f)
 	if err != nil {
-		return "", err
+		return "", true, err
 	}
-	return trimContext(string(b), maxContext), nil
+	return trimContext(string(b), maxContext), true, nil
 }
 
 func trimContext(s string, max int) string {
