@@ -45,10 +45,19 @@ in
     };
 
     url = lib.mkOption {
-      type = word;
+      type = lib.types.nullOr (
+        lib.types.strMatching "https?://[^[:space:]/]+/[^[:space:]]+"
+        // {
+          description = "full http(s) URL with a path, e.g. http://127.0.0.1:8080/v1/chat/completions";
+        }
+      );
       default = null;
-      example = "http://127.0.0.1:8888/v1/chat/completions";
-      description = "chat/completions endpoint (HEY_URL). null uses hey's built-in default.";
+      example = "http://127.0.0.1:8080/v1/chat/completions";
+      description = ''
+        The chat/completions endpoint (HEY_URL): a full URL with scheme and
+        path, e.g. `http://arbiter.localhost/v1/chat/completions`. hey has no
+        built-in default; with null, set HEY_URL yourself.
+      '';
     };
 
     model = lib.mkOption {

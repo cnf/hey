@@ -16,7 +16,7 @@ imports = [ inputs.hey.homeManagerModules.default ];
 programs.hey = {
   enable = true;
   # model = "auto";                                       # HEY_MODEL
-  # url = "http://127.0.0.1:8888/v1/chat/completions";    # HEY_URL
+  url = "http://127.0.0.1:8080/v1/chat/completions";      # HEY_URL, required
   # apiKeyFile = "/run/secrets/hey-api-key";              # HEY_API_KEY_FILE
   # notes.dir = "${config.xdg.configHome}/man";           # HEY_NOTES_DIR
   # kitty.key = "ctrl+shift+a";
@@ -39,7 +39,8 @@ Without home-manager: `nix profile install .#hey`, or add
 devenv shell --no-tui -- bash -c 'go build -o hey .'
 ```
 
-Put the `hey` binary somewhere on your `PATH`.
+Put the `hey` binary somewhere on your `PATH` and set `HEY_URL` (see
+Configuration).
 
 ## kitty setup
 
@@ -47,8 +48,12 @@ Requires kitty's shell integration (on by default for zsh).
 
 ```conf
 # kitty.conf
-map ctrl+shift+a launch --type=overlay --stdin-source=@last_cmd_output hey --window=@active-kitty-window-id
+map ctrl+shift+a launch --type=overlay --stdin-source=@last_cmd_output --env=HEY_URL=http://127.0.0.1:8080/v1/chat/completions hey --window=@active-kitty-window-id
 ```
+
+The overlay gets kitty's environment, not your shell's, so pass `HEY_URL` (and
+any other settings) with `--env` as above; the home-manager module does this
+for you.
 
 Press the key after a command; an overlay opens with that command's output as
 context. Type questions at `hey>`; follow-ups keep the conversation. Empty line,
@@ -149,14 +154,18 @@ reaching the kitty overlay.
 
 ## Configuration
 
-| Variable           | Default                                       |
-|--------------------|-----------------------------------------------|
-| `HEY_URL`          | `http://127.0.0.1:8888/v1/chat/completions`   |
-| `HEY_MODEL`        | `auto` (let Arbiter route)                    |
-| `HEY_API_KEY_FILE` | unset: no token sent                          |
-| `HEY_API_KEY`      | unset: no token sent                          |
-| `HEY_NOTES_DIR`    | unset: no notes pages                         |
-| `HEY_NOTES_SECTION`| `um`                                          |
+| Variable            | Default                                        |
+|---------------------|------------------------------------------------|
+| `HEY_URL`           | none; required, the full endpoint URL          |
+| `HEY_MODEL`         | `auto` (let Arbiter route)                     |
+| `HEY_API_KEY_FILE`  | unset: no token sent                           |
+| `HEY_API_KEY`       | unset: no token sent                           |
+| `HEY_NOTES_DIR`     | unset: no notes pages                          |
+| `HEY_NOTES_SECTION` | `um`                                           |
+
+`HEY_URL` is the chat/completions endpoint itself, with scheme and path, e.g.
+`http://127.0.0.1:8080/v1/chat/completions`. `hey` stops with a message saying
+what's wrong if it's unset, has no `http://`/`https://`, or has no path.
 
 ### API keys
 

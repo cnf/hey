@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	defaultURL   = "http://127.0.0.1:8888/v1/chat/completions"
 	defaultModel = "auto"
 	maxContext   = 48 * 1024 // bytes of captured output kept (the tail)
 )
@@ -49,6 +48,16 @@ func run() error {
 	window := flag.String("window", "", "kitty window id the session belongs to (use @active-kitty-window-id in the launch mapping)")
 	flag.Parse()
 
+	// Check the configuration before touching the terminal or kitty.
+	url, err := endpointURL(os.Getenv)
+	if err != nil {
+		return err
+	}
+	key, err := apiKey(os.Getenv, readKeyFile)
+	if err != nil {
+		return err
+	}
+
 	captured, piped, err := readContext(os.Stdin)
 	if err != nil {
 		return fmt.Errorf("reading stdin: %w", err)
@@ -70,11 +79,6 @@ func run() error {
 	}
 	defer func() { _ = tty.Close() }()
 
-	key, err := apiKey(os.Getenv, readKeyFile)
-	if err != nil {
-		return err
-	}
-	url := envOr("HEY_URL", defaultURL)
 	if key != "" {
 		if why := insecureKeyURL(url); why != "" {
 			fmt.Fprintln(os.Stderr, "hey: warning:", why)

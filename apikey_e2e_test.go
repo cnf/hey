@@ -41,7 +41,7 @@ func TestBinarySendsBearerFromFile(t *testing.T) {
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"),
 		"HOME=" + dir,
-		"HEY_URL=" + srv.URL,
+		"HEY_URL=" + srv.URL + "/v1/chat/completions",
 		"HEY_API_KEY_FILE=" + keyFile,
 	}
 	cmd.Stdin = strings.NewReader("")
