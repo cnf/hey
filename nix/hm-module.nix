@@ -21,6 +21,7 @@ let
     HEY_SHOW_MODEL = if cfg.showModel then "1" else null;
     HEY_REDACT = if cfg.redact then "1" else "0";
     HEY_ONESHOT = if cfg.oneshot then "1" else null;
+    HEY_MARKDOWN = if cfg.markdown then "1" else "0";
   };
 
   launch = lib.concatStringsSep " " (
@@ -136,6 +137,16 @@ in
         for follow-ups (HEY_ONESHOT). The question comes from the command line
         or, when none is given, one line from the terminal. Useful as a plain
         one-shot command in scripts or a key binding.
+      '';
+    };
+
+    markdown = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = ''
+        Render the model's markdown (code blocks, inline code, bold, italic,
+        lists, links) in the terminal as it streams (HEY_MARKDOWN). Turn off
+        for plain output, e.g. when the answer is captured by a script.
       '';
     };
 

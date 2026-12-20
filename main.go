@@ -21,6 +21,7 @@ import (
 
 	"hey/internal/chat"
 	"hey/internal/manpage"
+	"hey/internal/md"
 	"hey/internal/shellstate"
 )
 
@@ -29,7 +30,16 @@ const (
 	maxContext   = 48 * 1024 // bytes of captured output kept (the tail)
 )
 
-const systemPrompt = `You are "hey", a terminal help assistant. The user is at a zsh prompt in kitty and asks about their terminal session.
+// systemPrompt is the base instruction; with markdown rendering on, the model
+// is allowed light markdown (code blocks, inline code, short lists).
+func systemPrompt(markdown bool) string {
+	if !markdown {
+		return systemPromptPlain
+	}
+	return systemPromptPlain + "\n" + `Formatting: light markdown is rendered for the user (fenced code blocks, inline code, short lists, bold). No tables or headings; keep it short.`
+}
+
+const systemPromptPlain = `You are "hey", a terminal help assistant. The user is at a zsh prompt in kitty and asks about their terminal session.
 You only explain and advise: you cannot run commands, read files or change anything. When a command would help, show it as text for the user to run themselves, and say what it does.
 Answer in plain text suitable for a terminal: short paragraphs, no markdown tables, no headings. Be concise and specific to the output shown.
 When a man page excerpt is included, prefer it over memory for that command's options. If you need more of it, or another command's page, read it with the get_manpage tool (preferably one section, e.g. OPTIONS) rather than guessing. Don't call it when the excerpt already answers the question.
@@ -70,6 +80,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	markdown, err := boolEnvDefault(os.Getenv, "HEY_MARKDOWN", true)
+	if err != nil {
+		return err
+	}
+	opt := options{showModel: showModel, oneShot: oneShot, markdown: markdown}
 
 	captured, piped, err := readContext(os.Stdin)
 	if err != nil {
@@ -136,7 +151,14 @@ func run() error {
 	if redactSecrets {
 		redactQ = redact
 	}
-	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, showModel, redactQ, oneShot)
+	return converse(client, tb, tc.preamble(), question, tty, os.Stdout, os.Stderr, opt, redactQ)
+}
+
+// options are the per-session display settings for the conversation.
+type options struct {
+	showModel bool
+	oneShot   bool
+	markdown  bool
 }
 
 // converse runs the question/answer loop: question is the optional first
@@ -144,11 +166,11 @@ func run() error {
 // preamble (the terminal context) is sent once, with the first question. tb
 // runs the model's tool calls; nil means the model gets no tools. redactQ masks
 // secrets in each question before it is sent; nil leaves questions as typed.
-// With oneShot, hey answers one question and returns instead of staying at the
-// hey> prompt (the question is still read from questions when not in argv).
-func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, showModel bool, redactQ func(string) (string, int), oneShot bool) error {
+// opt.oneShot answers one question and returns instead of staying at the hey>
+// prompt; opt.markdown renders the reply's markdown as it streams.
+func converse(client *chat.Client, tb *toolbox, preamble, question string, questions io.Reader, out, errOut io.Writer, opt options, redactQ func(string) (string, int)) error {
 	in := bufio.NewScanner(questions)
-	msgs := []chat.Message{{Role: "system", Content: systemPrompt}}
+	msgs := []chat.Message{{Role: "system", Content: systemPrompt(opt.markdown)}}
 	first := true
 	for {
 		if question == "" {
@@ -173,7 +195,7 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 				content = masked
 			}
 		}
-		turn, err := answer(client, tb, append(msgs, chat.Message{Role: "user", Content: content}), out, showModel)
+		turn, err := answer(client, tb, append(msgs, chat.Message{Role: "user", Content: content}), out, opt)
 		if turn != nil {
 			// Keep the question, any tool exchange and the answer.
 			msgs = turn
@@ -181,7 +203,7 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 		}
 		// Otherwise nothing came back: drop the question so the user can
 		// retry, with the terminal context still pending if it was the first.
-		if oneShot {
+		if opt.oneShot {
 			// One question, one answer, then exit. The error goes back to the
 			// caller (main prints it), not to errOut here as well.
 			return err
@@ -197,9 +219,10 @@ func converse(client *chat.Client, tb *toolbox, preamble, question string, quest
 // calls in between. It returns msgs extended with the tool exchange and the
 // answer, or nil when no answer text came back (the caller drops the question
 // so it can be retried; page lookups are cached). Ctrl-C aborts the answer,
-// not the session. With showModel, a dim line after the answer names the model
-// the server reported, which a router may have picked itself.
-func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, showModel bool) ([]chat.Message, error) {
+// not the session. With opt.showModel, a dim line after the answer names the
+// model the server reported, which a router may have picked itself. With
+// opt.markdown, the reply's text is rendered as markdown while it streams.
+func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, opt options) ([]chat.Message, error) {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	for round := 0; ; round++ {
@@ -207,7 +230,11 @@ func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, sho
 			// Out of tool rounds: ask once more, without tools, for an answer.
 			c = withoutTools(c)
 		}
-		reply, err := c.Stream(ctx, msgs, out)
+		tw := textWriter(out, opt.markdown)
+		reply, err := c.Stream(ctx, msgs, tw)
+		if m, ok := tw.(*mdStream); ok {
+			m.end() // flush a final line that had no newline
+		}
 		if reply.Content != "" {
 			_, _ = fmt.Fprintln(out)
 		}
@@ -222,7 +249,7 @@ func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, sho
 			if reply.Content == "" {
 				return nil, err
 			}
-			if showModel {
+			if opt.showModel {
 				model := reply.Model
 				if model == "" {
 					model = "not reported by the server"
@@ -237,6 +264,28 @@ func answer(c *chat.Client, tb *toolbox, msgs []chat.Message, out io.Writer, sho
 		}
 	}
 }
+
+// textWriter returns w itself when markdown is off, and a markdown renderer on
+// w when it is on. The renderer is flushed at the end of each stream so a last
+// line without a newline still appears.
+func textWriter(w io.Writer, markdown bool) io.Writer {
+	if !markdown {
+		return w
+	}
+	return &mdStream{dst: w, w: md.NewWriter(w)}
+}
+
+// mdStream flushes the markdown renderer when a stream ends. A new one is made
+// for each stream, so a pending partial line does not leak between rounds.
+type mdStream struct {
+	dst io.Writer
+	w   *md.Writer
+}
+
+func (m *mdStream) Write(p []byte) (int, error) { return m.w.Write(p) }
+
+// end flushes what is left after the stream (a final line with no newline).
+func (m *mdStream) end() { _ = m.w.Flush() }
 
 func withoutTools(c *chat.Client) *chat.Client {
 	cp := *c
