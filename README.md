@@ -27,6 +27,8 @@ This installs `hey`, sources the zsh hook (`programs.zsh`) and adds the kitty
 key binding (`programs.kitty`). The zsh and kitty parts only take effect if
 home-manager manages zsh and kitty; otherwise use the manual steps below with
 the paths from `nix build`: `result/bin/hey` and `result/share/hey/hey.zsh`.
+The options (`model`, `url`, …) reach both the hotkey and `hey` typed at the
+prompt; after a `home-manager switch`, open a new shell to pick them up.
 
 Without home-manager: `nix profile install .#hey`, or add
 `overlays.default` and use `pkgs.hey`.

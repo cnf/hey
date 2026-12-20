@@ -121,12 +121,23 @@ in
   config = lib.mkIf cfg.enable {
     home.packages = [ cfg.package ];
 
-    # Also for direct use (`make 2>&1 | hey why`), outside the kitty binding.
+    # For direct use (`hey ...` at the prompt, `make 2>&1 | hey why`), outside
+    # the kitty binding, which passes these itself.
     home.sessionVariables = env;
 
-    programs.zsh.initContent = lib.mkIf cfg.enableZshIntegration ''
-      source ${cfg.package}/share/hey/hey.zsh
-    '';
+    # home.sessionVariables alone doesn't reach shells in a running session:
+    # hm-session-vars.sh is sourced once per login (guarded by an exported
+    # __HM_SESS_VARS_SOURCED), so a changed or newly added option only shows
+    # up after logging out and in. Exporting from .zshrc applies it to every
+    # new zsh.
+    programs.zsh.initContent = lib.mkMerge [
+      (lib.mkIf (env != { }) (
+        lib.concatStringsSep "\n" (lib.mapAttrsToList (k: v: "export ${k}=${lib.escapeShellArg v}") env)
+      ))
+      (lib.mkIf cfg.enableZshIntegration ''
+        source ${cfg.package}/share/hey/hey.zsh
+      '')
+    ];
 
     programs.kitty.keybindings = lib.mkIf cfg.kitty.enable {
       ${cfg.kitty.key} = launch;
