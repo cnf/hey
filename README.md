@@ -8,7 +8,7 @@ and never writes to your shell; the model's only tool reads man pages.
 
 ```nix
 # flake inputs
-hey.url = "git+file:///home/you/Documents/Projects/kittllm"; # or wherever it lives
+hey.url = "github:cnf/hey"; # or wherever it lives
 hey.inputs.nixpkgs.follows = "nixpkgs";
 
 # home-manager config
